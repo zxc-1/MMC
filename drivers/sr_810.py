@@ -29,187 +29,34 @@
 # BAUD:         9600
 # PARITY:       None
 
-from io import TextIOWrapper
-import sys
-import glob
-from time import sleep
-from utilities import ports_finder
-from utilities import safe_serial
-from utilities import log
+import time
 
-class SR810:
-    def __init__(self, man_port: str = None):
-        # if samples < 2:
-        #     samples = 2
-        # if samples > 20:
-        #     samples = 20
-        # self.samples = samples
-        self.s = None
-        self.found = False
-        self.port = -1
-        for port in ports_finder.find_serial_ports():
-            if man_port is not None:
-                if port != man_port:
-                    continue
+from .lockin import LockIn
 
-            s = safe_serial.SafeSerial(port, 9600, timeout=1)
-            log.info('Beginning search for SR810...')
-            log.info('Trying port %s.'%(port))
-            s.write(b'*RST')
-            sleep(0.5)
-            s.write(b'*IDN?')
-            buf = s.read(128).decode('utf-8').rstrip()
-            log.debug(buf)
 
-            if 'Stanford_Research_Systems,SR810,' in buf:
-                log.info("SR810 found.")
-                self.found = True
-                self.port = port
-                self.s = s
-            else:
-                log.error("SR810 not found.")
-                s.close()
+class SR810(LockIn):
+    def __init__(self, man_port: str = None, *, cancelled=None):
+        self.connect(man_port, 1, cancelled)
 
-        if self.found == False:
-            raise RuntimeError('Could not find SR810!')
-        log.debug('Using port %s.'%(self.port))
-
-        # Set the system to LOCAL mode. This allows both commands and front-panel buttons to control the instrument.
-        self.s.write(b'LOCL 0')
-        sleep(0.1)
-
-        self.s.write(b'LOCL?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '0'):
-            log.info('SR810 is in LOCAL mode.')
-        else:
-            log.warn('SR810 is not in LOCAL mode!')
-
-        # Set the time constant to 300ms.
-        self.s.write(b'OFLT 9')
-        sleep(0.1)
-
-        self.s.write(b'OFLT?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '9'):
-            log.info('Time constant is 300ms.')
-        else:
-            log.warn('Time constant is not 300ms!')
-
-        # Set the low pass filter slope.
-        self.s.write(b'OFSL 1')
-        sleep(0.1)
-
-        self.s.write(b'OFSL?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '1'):
-            log.info('Low pass filter slope is 12dB/octave.')
-        else:
-            log.warn('Low pass filter slope is not 12dB/octave!')
-
-        # Set the sync to 200 Hz.
-        self.s.write(b'SYNC 1')
-        sleep(0.1)
-
-        self.s.write(b'SYNC?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '1'):
-            log.info('Sync is 200 Hz.')
-        else:
-            log.warn('Sync is not 200 Hz!')
-
-        # Signal input to A.
-        self.s.write(b'ISRC 0')
-        sleep(0.1)
-
-        self.s.write(b'ISRC?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '0'):
-            log.info('Signal input is A.')
-        else:
-            log.warn('Signal input is not A!')
-
-        # Set the input coupling to AC.
-        self.s.write(b'ICPL 0')
-        sleep(0.1)
-
-        self.s.write(b'ICPL?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '0'):
-            log.info('Input coupling is AC.')
-        else:
-            log.warn('Input coupling is not AC!')
-
-        # Ground / float.
-        self.s.write(b'IGND 0')
-        sleep(0.1)
-
-        self.s.write(b'IGND?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '0'):
-            log.info('Ground is float.')
-        else:
-            log.warn('Ground is not float!')
-
-        # Set auto sensitivity.
-        # This command takes forever to complete, so we have to wait on *STB? 1 to be 1. 
-        # TODO: Comment out AGAN once we setup an option for the user to do it from within the GUI. For now, we can leave it like so.
+    def configure(self):
+        self.settings(b'LOCL 0', b'OFLT 9', b'OFSL 1', b'SYNC 1', b'ISRC 0',
+                      b'ICPL 0', b'IGND 0')
+        self.check()
         self.s.write(b'AGAN')
-        sleep(0.1)
-
-        rdy = False
-        while (not rdy):
-            self.s.write(b'*STB? 1')
-            buf = self.s.read(128).decode('utf-8').rstrip()
-            if (buf == '1'):
-                rdy = True
-            else:
-                sleep(0.1)
-
-        # Reserve HIGH to Vuvas.
-        self.s.write(b'RMOD 1')
-        sleep(0.1)
-
-        self.s.write(b'RMOD?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '1'):
-            log.info('Reserve is HIGH.')
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            time.sleep(.1)
+            ready = self.query(b'*STB? 1')
+            if ready == b'1':
+                break
+            if ready != b'0':
+                raise RuntimeError(f"SR810 invalid ready bit ({ready!r})")
         else:
-            log.warn('Reserve is not HIGH!')
-
-        # Set both LINE and x2 LINE notch filters ON.
-        self.s.write(b'ILIN 3')
-        sleep(0.1)
-
-        self.s.write(b'ILIN?')
-        buf = self.s.read(128).decode('utf-8').rstrip()
-        if (buf == '1'):
-            log.info('Notch filters both on.')
-        else:
-            log.warn('Notch filter not both on!')
-
-        # Turn both filter ON.
-        # ??? What does this mean
-            
-        # Set trigger to pos edge.
-        # No command seems to exist.
-
-        # Do not set phasing to auto.
-        # Ok.
-
-        log.info('Init complete')
+            raise TimeoutError("SR810 auto gain failed to finish within 30 s")
+        self.settings(b'RMOD 1', b'ILIN 3')
 
     def detect(self):
-        self.s.write(b'OUTP ? 1')
-        X = self.s.read(128).decode('utf-8').rstrip()
-        if X == '': X = 0
-        self.val_X = float(X)
-
-        return self.val_X
-
-    def __del__(self):
-        if self.s is not None:
-            self.s.close()
+        return self.read_x(b'OUTP? 1')
 
     def short_name(self):
         return 'SR810'
@@ -219,7 +66,7 @@ class SR810:
 
 class SR810_DUMMY:
     def __init__(self, man_port: str = None):
-        pass
+        self.prev_mes = 0
 
     def detect(self):
         import numpy as np

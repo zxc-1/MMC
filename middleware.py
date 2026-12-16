@@ -53,18 +53,14 @@ from time import sleep
 from utilities import safe_serial
 import threading
 
-import matplotlib
-matplotlib.use('Qt5Agg')
+import math
 # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
 # from matplotlib.figure import Figure
 
 # Custom Imports
-from drivers import tl_kst101 as tlkt
 from drivers import ki_picoammeter as ki_pico
 from drivers import mp_789a_4 as mp789
 from drivers import mp_792 as mp792
-from drivers import sr_810 as sr810
-from drivers import sr_860 as sr860
 
 from utilities import ports_finder
 
@@ -122,8 +118,6 @@ class DevFinder:
             return '(MP 789A-4 or MP 792)'
         else:
             # Check if a Keithley 6485 is on this comport.
-            s.write(b'*RST')
-            sleep(0.5)
             s.write(b'*IDN?')
             sleep(0.5)
             raw = s.read(128)
@@ -135,7 +129,7 @@ class DevFinder:
         return '(Unknown)'
 
 def find_all_ports(virtualize):
-    return ports_finder.find_all_ports(virtualize)
+    return ports_finder.find_all_ports(virtualize, include_apt=not virtualize)
 
 # MotionController
 # Genericizes the type of motor controller.
@@ -161,6 +155,12 @@ def new_motion_controller(dummy: bool, dev_model: str, man_port: str = None):
     return devs
 
 class MotionController:
+    @staticmethod
+    def move_checked(link, key, target, delta):
+        driver = mp789.MP_789A_4 if key == 'wave' else mp792.MP_792
+        driver.move_checked(link, key, delta, link.profile["axes"][key])
+        link.pos[key] = target
+
     """Provides a layer of abstraction for communication with motion controller drivers.
     """
     SupportedDevices = ['TL KST101/201', 'MP 789A-4', 'MP 792']
@@ -193,7 +193,9 @@ class MotionController:
         self._port = None
         self._axis = 0
         self._multi_axis = False
-        self._position_history = deque([0] * 5, maxlen=5) 
+        self._position_history = deque([0] * 5, maxlen=5)
+        self._worker = None
+        self._motion_error = None
 
         self._max_pos = 9999
         self._min_pos = -9999
@@ -203,35 +205,9 @@ class MotionController:
 
         # Initializes our motor_ctrl stuff depending on what hardware we're using.
         if self._model == MotionController.SupportedDevices[0]:
-            if dummy:
-                serials = tlkt.KSTDummy.list_devices()
-                self._motor_ctrl = tlkt.KSTDummy(serials[0])
-                self._motor_ctrl.set_stage('ZST25')
-            else:
-                log.info("Trying...")
-                serials = tlkt.ThorlabsKST101.list_devices()
-                log.info(serials)
-
-                # retries = 0
-                # while (len(serials) == 0) and (retries < 3):
-                #     log.warn("Retrying...")
-                #     serials = tlkt.Thorlabs.ListDevicesAny()
-                #     log.info(serials)
-                
-                if len(serials) == 0:
-                    log.error("No KST101/201 controller found.")
-                    raise RuntimeError('No KST101/201 controller found')
-                
-                try:
-                    self._motor_ctrl = tlkt.ThorlabsKST101(serials[0])
-                except Exception as e:
-                    log.warn('Got exception:', e, ' Waiting 3 seconds then retrying connection.')
-                    sleep(3)
-                    self._motor_ctrl = tlkt.ThorlabsKST101(serials[0])
-                
-                self._motor_ctrl.set_stage('ZST25')
-
-            log.debug('Checkpoint.')
+            from drivers import tl_kst101 as tlkt
+            driver = tlkt.KSTDummy if dummy else tlkt.ThorlabsKST101
+            self._motor_ctrl = driver(man_port)
             self._manual_backlash = 0 # KST101s have backlash built in
         elif self._model == MotionController.SupportedDevices[1]:
             if dummy:
@@ -348,22 +324,20 @@ class MotionController:
             
             self._homing_thread_active = True
             
-            home_th = threading.Thread(target=self._home)
-        
-            home_th.start()
-        
+            self._dispatch(self._home)
             log.info('Non-blocking home thread started.')
 
         log.info('Middleware home() returning.')
         return
 
     def _home(self) -> None:
-        if self._multi_axis:
-            self._motor_ctrl.home(self._axis)
-        else:
-            self._motor_ctrl.home()
-        self._homing = False
-        self._homing_thread_active = False
+        try:
+            if self._multi_axis:
+                return self._motor_ctrl.home(self._axis)
+            return self._motor_ctrl.home()
+        finally:
+            self._homing = False
+            self._homing_thread_active = False
 
     def get_position(self) -> float:
         """Returns the current position of the machine in real-world units.
@@ -395,6 +369,11 @@ class MotionController:
             return self._motor_ctrl.is_homing()
 
     def is_moving(self) -> bool:
+        if self._worker is not None and self._worker.is_alive():
+            return True
+        if self._motion_error is not None:
+            message, self._motion_error = self._motion_error, None
+            raise RuntimeError(message)
         # An extra layer of safety: the device is considered to be moving if the position history indicates as such, even if it reports that it is not moving.
         pos_detected_moving = not all(x == self._position_history[0] for x in self._position_history)
         # print(self._position_history)
@@ -439,45 +418,39 @@ class MotionController:
             return self._move_to(position)
         else:
             log.info('Non-blocking.')
-            move_th = threading.Thread(target=lambda: self._move_to(position))
-            move_th.start()
-            return
+            self._dispatch(self._move_to, position)
+
+    def _dispatch(self, command, *args):
+        def run():
+            try:
+                if command(*args) is False:
+                    raise RuntimeError("Controller refused motion")
+            except Exception as error:
+                self._motion_error = str(error) or type(error).__name__
+                log.error(self.short_name(), self._motion_error)
+
+        self._worker = threading.Thread(target=run)
+        self._worker.start()
 
     def _move_to(self, position):
-        # if self._steps_per_value == 0:
-        #     self._moving = False
-        #     log.error('Steps-per value has not been set for this axis (%s). This value must be set in the Machine Configuration window.'%(self.short_name()))
-        #     raise Exception('Steps-per value has not been set for this axis. This value must be set in the Machine Configuration window.')
-        # if position > self._max_pos:
-        #     self._moving = False
-        #     log.error('Position is beyond the upper limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-        #     raise Exception('Position is beyond the upper limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-        # if position < self._min_pos:
-        #     self._moving = False
-        #     log.error('Position is beyond the lower limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-        #     raise Exception('Position is beyond the lower limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
+        try:
+            available = (position - self._min_pos) * self._steps_per_value
+            backlash = min(self._max_backlash, available * self._manual_backlash)
+            target = int(position * self._steps_per_value + self._offset * self._steps_per_value)
+            if self._multi_axis:
+                return self._motor_ctrl.move_to(target, self._axis, backlash)
+            return self._motor_ctrl.move_to(target, backlash)
+        finally:
+            self._moving = False
 
-        backlash = (position * self._steps_per_value) - (self._min_pos * self._steps_per_value) # Steps until we hit minimum.
-        backlash *= self._manual_backlash # If we have automatic backlash correction, _manual_backlash will be set to 0. A zero sent to the move_to() function will simply disable backlash.
-        if backlash > self._max_backlash:
-            backlash = self._max_backlash
-
-        if self._multi_axis:
-            retval = self._motor_ctrl.move_to(int((position * self._steps_per_value) + (self._offset * self._steps_per_value)), self._axis, backlash)
-        else:
-            log.debug('Single-axis valid case.')
-            retval = self._motor_ctrl.move_to(int((position * self._steps_per_value) + (self._offset * self._steps_per_value)), backlash)
-
-        self._moving = False
-        return retval
-    
     def stop(self):
         if self._multi_axis:
-            self._motor_ctrl.stop(self._axis)
+            result = self._motor_ctrl.stop(self._axis)
         else:
-            self._motor_ctrl.stop()
-
-        self._moving = False
+            result = self._motor_ctrl.stop()
+        if result is not False:
+            self._moving = False
+        return result
 
     def set_home_speed_mult(self, speed):
         log.info(f'Setting home speed multiplier to {speed}.')
@@ -512,7 +485,7 @@ class Detector:
 
     # The detector middleware's detect() function returns the most recently detected data (because Qt needs a callback to update the graph's lines' data), but also the data is stored and can be retrieved en masse.
 
-    def __init__(self, dummy: bool, dev_model: str, man_port: str = None):
+    def __init__(self, dummy: bool, dev_model: str, man_port: str = None, *, cancelled=None):
         self.model = dev_model
         self.pa = None
         self._is_dummy = False
@@ -533,17 +506,19 @@ class Detector:
                 else:
                     self.pa = ki_pico.KI_Picoammeter(3)
         elif self.model == Detector.SupportedDevices[1]:
+            from drivers import sr_810 as sr810
             if dummy:
                 self.pa = sr810.SR810_DUMMY()
                 self._is_dummy = True
             else:
-                self.pa = sr810.SR810()
+                self.pa = sr810.SR810(man_port, cancelled=cancelled)
         elif self.model == Detector.SupportedDevices[2]:
+            from drivers import sr_860 as sr860
             if dummy:
                 self.pa = sr860.SR860_DUMMY()
                 self._is_dummy = True
             else:
-                self.pa = sr860.SR860(man_port)
+                self.pa = sr860.SR860(man_port, cancelled=cancelled)
         else:
             log.error('Detector device model "%s" is not supported.'%(dev_model))
             raise Exception
@@ -552,20 +527,24 @@ class Detector:
     # TODO: Need a pinger to keep the ComPort open... here or in the drivers? Probably drivers.
 
     # Only function used in mmc.py (.pa.detect())
-    def detect(self):
-        time.sleep(self.detect_delay)
-        
-        mes = 0.0
-        if self.per_detection_averages == 1:
-            log.debug('Sampling (1/1).')
-            mes = self.pa.detect()
-        else:        
-            for i in range(self.per_detection_averages):
-                log.debug(f'Sampling ({i + 1}/{self.per_detection_averages}).')
-                mes += self.pa.detect()
-            mes /= self.per_detection_averages
+    @classmethod
+    def from_ki_transport(cls, exchange):
+        det = cls.__new__(cls)
+        det.model = cls.SupportedDevices[0]
+        det.pa = ki_pico.KI_Picoammeter.from_transport(exchange)
+        det._is_dummy = False
+        det.per_detection_averages = 1
+        det.detect_delay = 0
+        det.data = []
+        return det
 
-        return mes
+    def detect(self):
+        if self.detect_delay:
+            time.sleep(self.detect_delay)
+        count = self.per_detection_averages
+        if not isinstance(count, int) or count <= 0:
+            raise ValueError('Invalid sample count')
+        return math.fsum(self.pa.detect() for _ in range(count)) / count
 
     def is_dummy(self):
         return self._is_dummy

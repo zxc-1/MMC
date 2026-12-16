@@ -30,6 +30,23 @@ from utilities import ports_finder
 from utilities import safe_serial
 from utilities import log
 import weakref
+import math
+
+
+def _require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def parse_current(raw):
+    fields = raw.decode("ascii").strip().split(",")
+    _require(len(fields)==3 and fields[0].endswith('A'),"KI 6485 返回格式或单位异常")
+    current, stamp, status = float(fields[0][:-1]), float(fields[1]), float(fields[2])
+    # 1 A is already far beyond the 6485 ranges. Reject corrupted records and
+    # the meter's overrange sentinel before scaling, sign changes or averaging.
+    # 6485 manual, pp. 13-6/7: bit 1 reports AVER ON. No other flags are expected.
+    _require(math.isfinite(current) and abs(current)<1 and math.isfinite(stamp) and status in (0, 2),
+            "KI 6485 过载、时间戳或仪表状态异常")
+    return current*1e12
 
 class KI_Picoammeter:
     def __init__(self, samples: int, man_port: str = None):
@@ -66,8 +83,6 @@ class KI_Picoammeter:
             log.info('Trying port %s.'%(port))
             
             # Ask the device on this port for identification.
-            s.write(b'*RST')
-            sleep(0.5)
             s.write(b'*IDN?')
             buf = s.read(128).decode('utf-8').rstrip()
             log.debug(buf)
@@ -139,84 +154,22 @@ class KI_Picoammeter:
 
         self.s.write(b'AVER:COUN %d'%(self.samples)) # enable averaging
 
+    @classmethod
+    def from_transport(cls, exchange):
+        driver=cls.__new__(cls)
+        driver.s=None
+        driver._exchange=exchange
+        return driver
+
     def detect(self):
-        """ Requests a detector sample from the device.
-
-        Returns:
-            _type_: The detector's output value.
-        """
-
-        ERR_VAL = -999.0
-
-        log.debug("Picoammeter detect function called.")
-
-        num_read_err_flag = False
-        retry_num = 10
-        words = None
-        while retry_num > 0:
-            num_read_err_flag = False
-            retry_num -= 1
-
-            out = ''
-            buf = ''
-            self.s.write(b'READ?')
-            retry_ser = 10
-            while retry_ser > 0:
-                buf = self.s.read(128).decode('utf-8').rstrip()
-                if len(buf):
-                    break
-                log.debug(f'Retrying serial read ({retry_ser})...')
-                retry_ser -= 1
-            if retry_ser <= 0 and len(buf) == 0:
-                log.error('ERROR: Unable to receive anything from the picoammeter.')
-                return ERR_VAL
-            out = buf
-
-            # OK:
-            # -5.758246E-07A,+2.645176E+03,+2.000000E+00\r
-            # Not OK:
-            # -2.158728E-06A,+2.647697
-            # Not OK (fatal):
-            # E+03,+2.000000E+00\r-5.428587E-06A,+2.648818E+03,+2.000000E+00\r
-
-            words = out.split(',')
-            if words is None:
-                log.warn('Error: Unable to split the detector output.')
-                num_read_err_flag = True
-                continue
-            elif len(words) != 3:
-                log.warn('Error: The detector output an incorrect number of words (', len(words), ', expected 3). The output was:', out)
-                num_read_err_flag = True
-                continue
-            else:
-                try:
-                    log.debug("About to subscript 'words'.")
-                    mes = float(words[0][:-1]) # skips the A (unit suffix)
-                except Exception as e:
-                    log.warn('Error: Could not convert the detector output to a float. The output was:', buf)
-                    log.warn('num_read_err_flag:', num_read_err_flag, '; retry_num:', retry_num)
-                    num_read_err_flag = True
-                    continue
-
-            break
-
-        if num_read_err_flag:
-            # err_val = -999.0
-            log.error('ERROR: Failed to get a proper value from the detector. Substituting %d for the value. This should never happen, and indicates a significant failure of detector-program communications. Please send the log file to the developer immediately.'%(ERR_VAL))
-            return ERR_VAL
-
-        if words is None:
-            # err_val = -999.0
-            log.error("For some reason, words is NoneType and yet made it to the end of detect.")
-            return ERR_VAL
-
-        log.debug("About to subscript 'words'.")
-        mes = float(words[0][:-1]) # skips the A (unit suffix)
-        # err = int(float(words[2])) # skip timestamp
-
-        mes *= 1e12 # Converts from A to pA
- 
-        return mes
+        if getattr(self, "_exchange", None):
+            raw = self._exchange("meter", b"READ?")
+        else:
+            self.s.write(b"READ?")
+            raw = self.s.read(128)
+        if not raw:
+            raise TimeoutError("KI 6485 reading timed out")
+        return parse_current(raw)
 
     def __del__(self):
         """ KI6485 destructor.
@@ -367,28 +320,6 @@ class KI_Picoammeter_Dummy:
 
     def long_name(self):
         return 'Keithley 6485 Picoammeter'
-
-# test code
-
-if __name__ == '__main__':
-    import sys
-    import signal
-
-    done = False
-
-    def signal_handler(sig, frame):
-        global done
-        print('You pressed Ctrl+C!')
-        done = True
-
-    signal.signal(signal.SIGINT, signal_handler)
-
-    pa = KI_Picoammeter(3)
-    while not done:
-        print(pa.detect())
-
-    sys.exit(0)
-
 
 """
 SYST:ZCH ON   ' Enable zero check.

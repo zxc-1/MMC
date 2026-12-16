@@ -1,0 +1,661 @@
+"""MMC history, review and export in the main window's shared plot."""
+from pathlib import Path
+
+from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (QButtonGroup, QComboBox, QFileDialog, QFrame,
+    QHBoxLayout, QHeaderView, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
+    QSizePolicy, QSpinBox, QTabWidget, QVBoxLayout, QWidget)
+
+from measurement.manual_log import read_scan
+from measurement.method import ROLES, load, require
+from measurement.records import load_import, open_record, report_files, store_import
+from measurement.reporting import results
+from measurement.quality import boundary_checks
+from measurement.uv_compare import compare_csv
+from utilities_qt.widgets import ask, bar, fill, label, open_file, table
+from utilities_qt.result_ui import ScanDialog, display
+
+
+def _panel():
+    panel = QFrame()
+    panel.setObjectName("panel")
+    box = QVBoxLayout(panel)
+    box.setContentsMargins(1, 1, 1, 1)
+    box.setSpacing(0)
+    return panel, box
+
+
+def _inset(layout, top=0, bottom=0):
+    layout.setContentsMargins(18, top, 18, bottom)
+    return layout
+
+
+def _table(columns):
+    view = table(columns)
+    view.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    view.verticalHeader().setDefaultSectionSize(38)
+    view.setAlternatingRowColors(False)
+    return view
+
+
+class HistoryPage(QWidget):
+    page_size = 7
+
+    def __init__(self, recipe):
+        super().__init__(recipe.view.parent)
+        self.recipe = recipe
+        self.display = recipe.view.display
+        self.busy = recipe.busy
+        self.message = recipe.view.message
+        self.plot = self.display.canvas
+        self.path = self.session = self.comparison = None
+        self.record = {}
+        self.series = []
+        self.entries = []
+        self.page = 0
+        self._loading = False
+        self.exporting = False
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(16)
+        self.sidebar, left = _panel()
+        outer.addWidget(self.sidebar)
+        right = QVBoxLayout()
+        right.setSpacing(16)
+        outer.addLayout(right, 1)
+        self.build_list(left)
+        self.build_chart(right)
+        self.build_tables(right)
+        self.setStyleSheet("""
+          QListWidget#runList { border:0; background:white; outline:0; }
+          QListWidget#runList::item { border-bottom:1px solid #e8edf4; }
+          QListWidget#runList::item:selected { background:#edf4ff; border-left:3px solid #2165ff; }
+          QListWidget#runList::item:hover:!selected { background:#f7faff; }
+          QLabel#runName { font-weight:600; font-size:15px; color:#152942; }
+          QLabel#historyTitle { font-weight:600; font-size:20px; color:#14253d; }
+          QLabel#historyState { background:#eaf2ff; color:#175ee6; padding:3px 7px; border-radius:4px; font-size:13px; }
+          QFrame#historyTools { border-top:1px solid #e4ebf3; }
+          QFrame#historyFooter { background:#f8fafe; border-top:1px solid #e4ebf3; }
+          QPushButton#link { background:transparent; border:none; padding:3px 6px; color:#395477; }
+          QPushButton#link:hover { color:#185df5; background:#edf4ff; }
+          QPushButton#link:disabled { color:#a9b5c6; }
+          QPushButton#metric { border:0; background:#edf2f9; color:#465c78; border-radius:4px; padding:3px 10px; }
+          QPushButton#metric:checked { background:white; color:#185df5; border:1px solid #d4e1f1; font-weight:600; }
+          QTabBar::tab { background:white; padding:12px 10px; color:#4d6482; border-bottom:2px solid white; }
+          QTabBar::tab:selected { color:#175ff6; border-bottom-color:#175ff6; font-weight:600; }
+          QTableView::item { border-bottom:1px solid #ebf0f7; }
+        """)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.sidebar.setFixedWidth(max(300, min(410, round(self.width() * .276))))
+
+    def build_list(self, left):
+        button = self.recipe.button
+        self.import_button = button("导入旧测量", self.import_measurements)
+        left.addLayout(_inset(bar(label("测量记录", "heading"), None, self.import_button), 16, 12))
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("样品、批次、配方或 Run 编号")
+        self.search.setClearButtonEnabled(True)
+        self.filter = QComboBox()
+        self.filter.addItems(["全部", "待复核", "已归档", "未完成", "手动采集", "导入测量"])
+        left.addLayout(_inset(bar(self.search, self.filter), 0, 15))
+        self.records = QListWidget()
+        self.records.setObjectName("runList")
+        self.records.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        left.addWidget(self.records, 1)
+        footer = QFrame()
+        footer.setObjectName("historyFooter")
+        self.previous = button("‹", lambda: self.turn(-1), "link")
+        self.next = button("›", lambda: self.turn(1), "link")
+        self.previous.setToolTip("上一页")
+        self.next.setToolTip("下一页")
+        self.page_number = label("", "hint")
+        folder = button("打开数据目录", lambda: open_file(self.recipe.lib.root), "link")
+        footer.setLayout(_inset(bar(folder, None, self.page_number, self.previous, self.next), 10, 10))
+        left.addWidget(footer)
+        self.search.textChanged.connect(self.filter_records)
+        self.filter.currentIndexChanged.connect(self.filter_records)
+        self.records.currentRowChanged.connect(self.select_record)
+
+    def build_chart(self, right):
+        button = self.recipe.button
+        card, self.chart = _panel()
+        right.addWidget(card, 10)
+        self.title = label("测量记录", "historyTitle")
+        self.state = label("", "historyState")
+        self.context = label("", "hint")
+        self.context.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.uv = button("UV 对比", self.compare)
+        self.export = button("导出 Excel", self.publish)
+        self.archive = button("复核归档", self.approve, "primary")
+        self.resume = button("查看与恢复", self.resume_record, "primary")
+        self.manual = button("参考运算与导出", self.manual_review)
+        meta = QVBoxLayout()
+        meta.setSpacing(5)
+        name = bar(self.title, self.state)
+        self.title.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        name.addStretch()
+        meta.addLayout(name)
+        meta.addWidget(self.context)
+        head = bar(self.manual, self.resume, self.uv, self.export, self.archive)
+        head.insertLayout(0, meta, 1)
+        self.chart.addLayout(_inset(head, 15, 14))
+        self.problem = label("", "hint")
+        self.problem.setWordWrap(True)
+        self.problem.setAlignment(Qt.AlignCenter)
+        self.problem.setStyleSheet("padding:10px;color:#a44026;")
+        self.chart.addWidget(self.problem)
+        tools = QFrame()
+        tools.setObjectName("historyTools")
+        self.key = label("", "hint")
+        self.key.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.pick = QComboBox()
+        self.pick.currentIndexChanged.connect(self.update_result)
+        self.metric_group = QButtonGroup(self)
+        self.metrics = []
+        for index, name in enumerate(("AVE", "S", "P", "叠加")):
+            metric = QPushButton(name, checkable=True)
+            metric.setObjectName("metric")
+            metric.setToolTip(("平均反射率", "S 偏振", "P 偏振", "叠加 AVE、S 和 P")[index])
+            self.metric_group.addButton(metric, index)
+            self.metrics.append(metric)
+            metric.clicked.connect(self.draw_result)
+        self.metrics[0].setChecked(True)
+        self.tools = _inset(bar(self.key, self.pick, *self.metrics), 10, 3)
+        self.tools.setStretch(0, 1)
+        self.tools.setSpacing(5)
+        tools.setLayout(self.tools)
+        self.chart.addWidget(tools)
+
+    def build_tables(self, right):
+        card, bottom = _panel()
+        right.addWidget(card, 7)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.setMinimumHeight(150)
+        self.tabs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.details = _table(["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"])
+        self.raw = _table(["序号", "角度", "轮次", "偏振", "波段 (nm)", "光路", "点数", "状态"])
+        self.attempts = _table(["序号", "扫描", "采集时间", "记录编号", "状态"])
+        self.reports = _table(["版本", "导出时间", "文件名", "校验"])
+        for view, title in ((self.details,"反射率明细"), (self.raw,"原始扫描"),
+                            (self.attempts,"复测记录"), (self.reports,"导出记录")):
+            self.tabs.addTab(view, title)
+        bottom.addWidget(self.tabs)
+        bar_widget = QWidget()
+        self.valid = label("", "hint")
+        self.valid.setStyleSheet("color:#00866e;font-size:13px;")
+        self.chunk = QSpinBox()
+        self.chunk.setPrefix("页 ")
+        self.chunk.setMinimum(1)
+        self.chunk.valueChanged.connect(self.fill_details)
+        button = self.recipe.button
+        self.retest = button("复测选中项", self.retest_record)
+        self.change = button("选用记录", self.change_selection)
+        self.open_report = button("查看文件", self.report_location)
+        self.location = button("查看原始文件", lambda: open_file(self.path.parent), "link")
+        actions = bar(self.valid, self.chunk, self.retest, self.change, self.open_report, self.location)
+        actions.setContentsMargins(0, 3, 12, 3)
+        bar_widget.setLayout(actions)
+        self.tabs.setCornerWidget(bar_widget)
+        self.tabs.currentChanged.connect(self.tab_changed)
+        self.details.itemSelectionChanged.connect(self.pin_sample)
+        self.raw.itemSelectionChanged.connect(self.draw_raw)
+        self.attempts.itemSelectionChanged.connect(self.draw_raw)
+        self.reports.doubleClicked.connect(lambda: self.recipe.guard(self.report_location))
+
+    @property
+    def active(self):
+        return self.display.state.borrower == "history"
+
+    def enter(self):
+        r = self.recipe
+        require(not self.busy(), "请等待当前扫描或移动结束")
+        require(not r.session or r.session.state in ("review", "archived", "locked", "stopped"),
+                "测量中不能切换记录")
+        if not self.active:
+            self.display.borrow("history", self.chart, self.tools)
+        target = r.session.folder/"run.json" if r.session else self.path
+        self.refresh(target)
+
+    def leave(self):
+        if not self.active:
+            return
+        self.display.release("history")
+
+    def refresh(self, target=None):
+        r = self.recipe
+        self.search.blockSignals(True)
+        self.filter.blockSignals(True)
+        self.search.clear()
+        self.filter.setCurrentIndex(0)
+        self.search.blockSignals(False)
+        self.filter.blockSignals(False)
+        r.query.clear()
+        r.history_filter()
+        self.entries = list(r.entries)
+        self.entries.sort(key=lambda entry: entry[1][0], reverse=True)
+        self.filter_records(target=target)
+
+    def filter_records(self, *_, target=None):
+        if not self.active:
+            return
+        key = self.search.text().casefold().strip()
+        status = self.filter.currentText()
+        self.matches = []
+        for entry in self.entries:
+            path, fields, batch = entry
+            if key not in " ".join(fields + [batch]).casefold():
+                continue
+            if status == "未完成":
+                if fields[4] in ("已归档", "已保存", "只读", "待复核"):
+                    continue
+            elif status != "全部" and status not in (fields[2], fields[4]):
+                continue
+            self.matches.append(entry)
+        index = next((i for i, item in enumerate(self.matches) if item[0] == target), 0)
+        self.page, row = divmod(index, self.page_size)
+        self.show_list(row)
+
+    def turn(self, delta):
+        self.page += delta
+        self.show_list(0)
+
+    def show_list(self, row):
+        n = self.page_size
+        self.records.blockSignals(True)
+        self.records.clear()
+        self.current_list = self.matches[self.page*n:(self.page+1)*n]
+        for path, fields, batch in self.current_list:
+            stamp, sample, recipe, source, state, _, key = fields
+            item = QListWidgetItem(self.records)
+            item.setSizeHint(QSize(0, 74))
+            item.setToolTip("   ·   ".join((key, batch, source)))
+            cell = QWidget()
+            box = QVBoxLayout(cell)
+            box.setContentsMargins(18, 12, 16, 12)
+            box.setSpacing(5)
+            name = label(sample, "runName")
+            name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            tag = label("●  " + state)
+            color = {"待复核":"#175ff6", "已归档":"#008874", "已保存":"#008874"}.get(state,"#ae6508")
+            tag.setStyleSheet(f"color:{color};font-size:12px;")
+            row_layout = bar(name, tag)
+            row_layout.setStretch(0, 1)
+            box.addLayout(row_layout)
+            subtitle = label(f"{stamp[5:16]}   ·   {recipe}", "hint")
+            subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            box.addWidget(subtitle)
+            self.records.setItemWidget(item, cell)
+        count = max(1, (len(self.matches) + n - 1)//n)
+        self.page_number.setText(f"{self.page+1} / {count}")
+        self.previous.setEnabled(self.page > 0)
+        self.next.setEnabled(self.page + 1 < count)
+        self.records.setCurrentRow(row if self.current_list else -1)
+        self.records.blockSignals(False)
+        self.select_record(self.records.currentRow())
+
+    def select_record(self, row):
+        if not self.active:
+            return
+        self._loading = True
+        try:
+            self.clear_record()
+            if row < 0:
+                return
+            path, fields, _ = self.current_list[row]
+            self.path = path
+            self.title.setText(fields[1])
+            self.title.setToolTip(fields[1])
+            self.state.setText(fields[4])
+            self.state.show()
+            self.context.setText(f"{fields[2]}    |    {fields[3]}    |    {fields[5]} 条扫描")
+            self.context.setToolTip(str(path.parent.name))
+            self.location.setEnabled(True)
+            self.open_record()
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            self.clear_record()
+            self.problem.setText(f"记录校验失败　{exc}")
+            self.problem.show()
+            self.display.empty_state.setText("数据不可用")
+        finally:
+            self._loading = False
+            self.tab_changed()
+
+    def clear_record(self):
+        self.path = self.session = self.comparison = None
+        self.record = {}
+        self.series = []
+        self.data = []
+        self.visible_rows = []
+        self.title.setText("测量记录")
+        self.state.hide()
+        self.problem.hide()
+        self.context.clear()
+        self.key.clear()
+        self.valid.clear()
+        self.valid.setToolTip("")
+        self.uv.setText("UV 对比")
+        self.uv.setToolTip("")
+        self.files = []
+        self.open_report.setEnabled(False)
+        self.pick.clear()
+        self.chunk.hide()
+        self.metrics[0].setChecked(True)
+        for button in (self.archive, self.export, self.retest, self.change, self.uv,
+                       self.resume, self.manual, self.location):
+            button.setEnabled(False)
+        for button in (self.resume, self.manual, self.archive):
+            button.hide()
+        for i in range(self.tabs.count()):
+            self.tabs.widget(i).setRowCount(0)
+            self.tabs.setTabEnabled(i, False)
+        self.display.empty_state.setText("暂无测量记录")
+        self.plot.pts = []
+
+    def open_record(self):
+        path = self.path
+        r = self.recipe
+        if path.name == "import.json":
+            self.record, self.series = load_import(path)
+        elif path.name == "manual.json":
+            self.record = load(path)
+            self.manual.show()
+            self.manual.setEnabled(bool(self.record["scans"]))
+        else:
+            current = r.session
+            self.session = (current if current and current.folder == path.parent
+                            else open_record(r.lib, path))
+            self.record = self.session.run
+            if self.session.state in ("review", "archived"):
+                self.series = self.session.series()
+            else:
+                self.resume.show()
+                self.resume.setEnabled(current is None or current is self.session)
+        if self.series:
+            self.data = results(self.record, self.series)
+            for angle, rep in sorted({row[:2] for row in self.data}):
+                suffix = f"   第 {rep} 轮" if self.record["recipe"]["repeats"] > 1 else ""
+                self.pick.addItem(f"{angle:g}°{suffix}", (angle,rep))
+            self.tabs.setTabEnabled(0, True)
+            self.export.setEnabled(not self.exporting)
+            self.uv.setEnabled(True)
+        self.fill_raw()
+        self.fill_reports()
+        self.tabs.setTabEnabled(1, True)
+        self.tabs.setTabEnabled(2, bool(self.record.get("attempts")))
+        self.tabs.setTabEnabled(3, True)
+        review = bool(self.session and self.session.state == "review")
+        self.archive.setVisible(review)
+        self.archive.setEnabled(review and not self.exporting)
+        self.retest.setEnabled(review and not self.exporting and r.session in (None, self.session))
+        self.change.setEnabled(self.retest.isEnabled())
+        self.tabs.setCurrentIndex(0 if self.series else 1)
+        self.display.empty_state.setText("无有效扫描")
+        if self.series:
+            self.update_result_page()
+
+    def fill_raw(self):
+        record = self.record
+        rows = []
+        if self.path.name == "manual.json":
+            for i, scan in enumerate(record["scans"]):
+                rows.append([i+1, "—", "—", "—", "—", scan["axis"], scan["total"], "已保存"])
+        else:
+            for i, step in enumerate(record["plan"]):
+                a, b = record["recipe"]["bands"][step["band"]][:2]
+                chosen = record["selected"][i]
+                count = len(self.series[i]) if self.series else step.get("count", "—")
+                rows.append([i+1, f"{step['angle']:g}°", step["repeat"], step["pol"],
+                             f"{a:g} – {b:g}", ROLES[step["role"]], count if chosen else "—",
+                             "已选用" if chosen else "未完成"])
+        fill(self.raw, rows)
+        if rows:
+            self.raw.selectRow(0)
+        attempts = []
+        for i, item in enumerate(record.get("attempts", [])):
+            chosen = record["selected"][item["index"]]
+            state = ("已选用" if chosen and item["id"] == chosen["id"] else
+                     "可选" if item["state"] == "valid" else "未完成")
+            attempts.append([i+1, item["index"]+1, item["started"][:19].replace("T"," "), item["id"][:8], state])
+        fill(self.attempts, attempts)
+        if attempts:
+            self.attempts.selectRow(len(attempts)-1)
+
+    def fill_reports(self):
+        self.files = report_files(self.path.parent, load(self.path).get("reports", []))
+        fill(self.reports, [[i+1, stamp[:19].replace("T"," "), file.name, status]
+                            for i, (stamp,file,status) in enumerate(self.files)])
+        if self.files:
+            self.reports.selectRow(len(self.files)-1)
+        self.open_report.setEnabled(bool(self.files))
+
+    def tab_changed(self):
+        if self._loading or not self.active:
+            return
+        tab = self.tabs.currentIndex()
+        show_result = bool(self.data and tab in (0, 3))
+        for widget in [self.pick, *self.metrics]:
+            widget.setVisible(show_result)
+        self.valid.setVisible(tab == 0)
+        self.chunk.setVisible(tab == 0 and len(self.visible_rows)>1000)
+        self.retest.setVisible(tab == 1 and self.retest.isEnabled())
+        self.change.setVisible(tab == 2 and self.change.isEnabled())
+        self.open_report.setVisible(tab == 3)
+        if show_result:
+            self.draw_result()
+        elif self.path:
+            self.draw_raw()
+
+    def update_result(self):
+        if self.active and not self._loading and self.data:
+            self.update_result_page()
+            self.draw_result()
+
+    def update_result_page(self):
+        key = self.pick.currentData()
+        data = self.comparison or self.data
+        self.visible_rows = [row for row in data if tuple(row[:2]) == key]
+        valid = sum(row[6] is not None for row in self.visible_rows)
+        checks = list(boundary_checks(self.visible_rows))
+        self.warnings = {nm for nm, review, _ in checks if review}
+        note = " · 交界需复核" if self.warnings else ""
+        self.valid.setText(f"{valid:,} / {len(self.visible_rows):,} 点有效{note}")
+        self.valid.setToolTip("\n".join(line for _, _, line in checks))
+        self.chunk.setMaximum(max(1, (len(self.visible_rows)+999)//1000))
+        self.chunk.setVisible(len(self.visible_rows) > 1000)
+        self.chunk.setValue(1)
+        self.fill_details()
+
+    def fill_details(self):
+        if not self.path:
+            return
+        page = (self.chunk.value()-1)*1000
+        rows = []
+        header = ["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"]
+        if self.comparison:
+            header.extend(["UV S", "UV P", "UV AVE", "差值"])
+        self.details.setColumnCount(len(header))
+        self.details.setHorizontalHeaderLabels(header)
+        for angle, _, idx, nm, s, p, ave, *uv in self.visible_rows[page:page+1000]:
+            a, b = self.record["recipe"]["bands"][idx][:2]
+            status = "交界需复核" if nm in self.warnings else "有效"
+            rows.append([f"{angle:g}°", f"{a:g} – {b:g}", display(nm), display(s),
+                         display(p), display(ave), status if ave is not None else "信号不足",
+                         *map(display, uv)])
+        fill(self.details, rows)
+        for i, row in enumerate(rows):
+            color = QColor("#008574" if row[6] == "有效" else "#af630a")
+            for col in (5, 6):
+                self.details.item(i,col).setForeground(color)
+
+    def draw_result(self):
+        if not self.active or not self.visible_rows:
+            return
+        selected = self.metric_group.checkedId()
+        metrics = [(6, "AVE"), (4, "S"), (5, "P")]
+        indices = metrics if selected == 3 else [metrics[selected]]
+        if self.comparison and selected != 3:
+            index, name = indices[0]
+            if any(row[index+3] is not None for row in self.visible_rows):
+                indices.append((index+3, "UV " + name))
+        lines = []
+        for index, name in indices:
+            x, y = [], []
+            last = None
+            for row in self.visible_rows:
+                if last is not None and last != row[2]:
+                    x.append(float("nan"))
+                    y.append(float("nan"))
+                last = row[2]
+                x.append(row[3])
+                y.append(row[index] if row[index] is not None else float("nan"))
+            lines.append((x,y,name,("result",index)))
+        self.key.setText("平均反射率 AVE" if len(lines) == 1 and selected == 0 else
+                         "  /  ".join(line[2] for line in lines))
+        self.plot.xlabel = "Wavelength (nm)"
+        self.plot.ylabel = "Reflectance (%)"
+        self.plot.update_plots(lines)
+        self.pin_sample()
+
+    def pin_sample(self):
+        if self._loading or not self.active or self.tabs.currentIndex() != 0:
+            return
+        index = self.details.currentRow()
+        if index < 0 or not hasattr(self.plot, "spectrum"):
+            return
+        offset = (self.chunk.value()-1)*1000 + index
+        # The plot inserts an empty coordinate at each band boundary.
+        breaks = sum(self.visible_rows[i-1][2] != self.visible_rows[i][2]
+                     for i in range(1,offset+1))
+        self.plot.spectrum.select(offset + breaks)
+
+    def draw_raw(self):
+        if not self.active or self._loading or not self.path:
+            return
+        tab = self.tabs.currentIndex()
+        if tab not in (1, 2):
+            return
+        try:
+            row = self.tabs.currentWidget().currentRow()
+            if row < 0:
+                self.plot.pts = []
+                return
+            self.plot.ylabel = "Signal (pA)"
+            self.plot.xlabel = "Wavelength (nm)"
+            if self.path.name == "manual.json":
+                scan, pts = read_scan(self.path,row)
+                if scan.get("fixed"):
+                    self.plot.xlabel = "Sample index"
+                elif scan["axis"] != "wave":
+                    self.plot.xlabel = "Angle (deg)"
+                self.key.setText(f"手动采集　·　第 {row+1} 条")
+            else:
+                choice = (self.record["selected"][row] if tab == 1 else
+                          self.record["attempts"][row])
+                idx = row if tab == 1 else choice["index"]
+                step = self.record["plan"][idx]
+                self.key.setText(f"第 {idx+1} 条　·　{ROLES[step['role']]}　·　{step['pol']} 偏振")
+                if self.session:
+                    pts = self.session.read(choice) if choice and choice["state"] == "valid" else []
+                else:
+                    self.plot.ylabel = "Signal"
+                    pts = self.series[idx]
+            self.problem.hide()
+            self.plot.pts = pts
+        except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
+            self.plot.pts = []
+            self.problem.setText(f"原始扫描校验失败　{exc}")
+            self.problem.show()
+
+    def compare(self):
+        path, _ = QFileDialog.getOpenFileName(self, "选择 UV 光谱", "", "光谱文件 (*.csv)")
+        if not path:
+            return
+        self.comparison = compare_csv(self.record, self.series, Path(path))
+        self.metrics[0].setChecked(True)
+        self.tabs.setCurrentIndex(0)
+        self.update_result()
+        self.uv.setText("更换 UV")
+        self.uv.setToolTip(str(path))
+
+    def publish(self):
+        self.recipe.exports.start(self.path, self.session, self.comparison, self.export_done)
+        self.exporting = True
+        self.export.setText("正在导出…")
+        for button in (self.export, self.archive, self.retest, self.change):
+            button.setEnabled(False)
+
+    def export_done(self, job):
+        self.exporting = False
+        self.export.setText("导出 Excel")
+        self.export.setEnabled(bool(self.series))
+        review = bool(self.session and self.session.state == "review")
+        self.archive.setEnabled(review)
+        self.retest.setEnabled(review and self.recipe.session in (None, self.session))
+        self.change.setEnabled(self.retest.isEnabled())
+        if self.path == job.path:
+            job.sync(self.session)
+            if self.active and job.saved:
+                self.fill_reports()
+                self.tabs.setCurrentIndex(3)
+            self.tab_changed()
+        if job.saved:
+            self.message(f"已保存 {job.saved}", 10000)
+
+    def approve(self):
+        self.recipe.exports.check(self.path)
+        if ask("已复核采集结果并完成归档？归档后不能修改所选记录。"):
+            if self.session is self.recipe.session:
+                self.recipe.archive()
+            else:
+                self.session.archive()
+            self.refresh(self.path)
+
+    def import_measurements(self):
+        files, _ = QFileDialog.getOpenFileNames(self, "选择同一样品的测量记录", "", "记录文件 (*.txt)")
+        if not files:
+            return
+        directory = QFileDialog.getExistingDirectory(self, "选择对应的探测器 CSV 目录",
+                                                     str(Path(files[0]).parent))
+        if directory:
+            self.refresh(store_import(self.recipe.lib.root, files, Path(directory)))
+
+    def report_location(self):
+        row = self.reports.currentRow()
+        require(0 <= row < len(self.files), "请选择导出记录")
+        open_file(self.files[row][1].parent)
+
+    def manual_review(self):
+        path = self.path
+        self.leave()
+        try:
+            ScanDialog(self.recipe, path).exec()
+        finally:
+            self.enter()
+
+    def resume_record(self):
+        r = self.recipe
+        require(r.session in (None,self.session), "请先返回工作台结束当前测量")
+        index = r.paths.index(self.path)
+        self.recipe.workspace.show_page(0)
+        if r.session is None:
+            r.history.selectRow(index)
+            r.reopen()
+
+    def retest_record(self):
+        index = self.raw.currentRow()
+        require(index >= 0, "请选择一条扫描")
+        self.resume_record()
+        self.recipe.steps.selectRow(index)
+        self.recipe.repeat()
+
+    def change_selection(self):
+        index = self.attempts.currentRow()
+        require(index >= 0, "请选择一次复测")
+        step = self.record["attempts"][index]["index"]
+        self.resume_record()
+        self.recipe.steps.selectRow(step)
+        self.recipe.select()

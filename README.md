@@ -1,98 +1,66 @@
 # McPherson Monochromator Controller Software
 
-IMPORTANT! You MUST read through the entire Getting Started section.
+MMC controls monochromators, motion controllers and detectors from the original Qt desktop window.
+Use the [current operating guide and lab acceptance record](documentation/Recipe-Runs.md) for this fork.
+The [original manual, Rev. 3](documentation/manual.pdf) covers the legacy controls.
+See [Architecture](documentation/Architecture.md) for the scan engine and device boundaries.
 
-PyQt-based GUI program to control monochromators, detectors, and related hardware. 
+## Running MMC
 
-# Getting Started
-Simple usage. For advanced cases, see Advanced Usage.
+On Windows 10/11 x64, extract the complete `MMCS.zip` to a writable local directory.
+Start `MMCS/MMCS.exe` and keep its sibling `app` directory in place. Builds are distributed through
+[this fork's releases](https://github.com/zxc-1/MMC/releases) after merge. This development branch
+still requires Windows and instrument acceptance.
 
-## Requirements
-- Windows 10/11
+For a first offline check, use a clean test account, disconnect physical hardware and select simulation.
+The Help menu opens this build's guide and the original PDF locally. About opens the license and
+[this repository](https://github.com/zxc-1/MMC).
 
-## Dependencies
-- ThorLabs' Kinesis drivers package
-    - Kinesis 64-bit Software for 64-bit Windows: https://www.thorlabs.com/software_pages/ViewSoftwarePage.cfm?Code=Motion_Control&viewtab=0 
-    - Installed in C:/Program Files/Thorlabs/Kinesis (as is default).
-    - The Kinesis software MUST be run at least once prior to starting MMCS.
+## Devices and measurements
 
-## Usage
+- A verified station uses the MP 789A-4, MP 792 and KI 6485. Startup may reconnect a remembered
+  station and check devices. Confirm actual starting positions before enabling its open-loop axes.
+  Neither startup nor confirmation commands a move. Concurrent motion requires a verified profile.
+- Select one recipe for each single-sample run. The program waits for confirmation of manual filter,
+  sample/direct-beam and polarization changes. A detector-only background step runs automatically.
+- Manual connections also support SR810 and SR860 serial instruments and the KST101 with a ZFS25B.
+  Check all ports, travel limits and calibrations before confirming a manual connection. Legacy
+  controller initialization may move equipment. A software stop does not guarantee a physical stop.
+- Set the SR810 front-panel output to RS-232 before connecting. Both lock-ins use 9600 baud.
+  A missing reply, invalid reading or SR860 error byte interrupts the scan. A numerical zero is valid.
+  In theta–2theta scans, each channel uses the sample angle. The raw file records both axis positions.
+- Export settings as `.ini`. The import dialog also reads older INI settings named `.csv`.
+  Use Save selected record for measurement CSV files.
 
-The executable is available within the MMCS zip archive included with each release. Download and extract the archive to access and run MMCS.exe. See the [releases page](https://github.com/mitbailey/MMC/releases) for details. 
+## Thorlabs setup
 
-Before first run (one-time only):
-- Unblock `Python.runtime.dll`:
-    - 1). Enter the software's folder.
-    - 2). Locate the file `Python.runtime.dll`.
-    - 3). Right click the file; click "Properties".
-    - 4). Check the "Unblock" checkbox near the bottom.
-    - 5). Click "Apply"; click "OK".
+Only the KST hardware path needs [64-bit Kinesis](https://www.thorlabs.com/software_pages/ViewSoftwarePage.cfm?Code=Motion_Control&viewtab=0).
+Install it under `C:\Program Files\Thorlabs\Kinesis`, open it once, verify the serial number and
+ZFS25B stage settings, then close Kinesis. Select the matching USB serial number in MMC.
+The controller is enabled after these checks. Stop does not trigger a home command.
+If enumeration fails, inspect the controller selector tooltip and the logs. Check for the
+Python.NET bridge under `app/runtime/pythonnet/runtime/Python.Runtime.dll` and verify the
+runtime manifest. Kinesis itself is installed separately. The simulator and serial devices
+can run without Kinesis.
 
-# Compatible Hardware
-## Motion Controllers
-- ThorLabs KST101 K-Cube with the ZFS25B (USB; Requires ThorLabs drivers)
-- McPherson 789A-4 (RS-232)
-- McPherson 792 (RS-232)
+## Development and packaging
 
-## Detectors
-- Stanford Research Systems SR810 Lock-In Amplifier
-- Stanford Research Systems SR860 Lock-In Amplifier
-- Keithley Instruments KI6485 Picoammeter (RS-232)
+Launch from the checkout with `python mmc.py` in a Python 3.12 environment with PyQt5,
+Matplotlib, NumPy and pyserial. The upstream `requirements.txt` pins older source versions.
+The embedded Windows runtime has its own `app/runtime-packages.json`. The full test suite also
+uses openpyxl and Node.js. On macOS run
+`QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests -p 'test_*.py'`.
 
-# Troubleshooting
-### Issue 1:   
-The program crashes on startup. 
+The historical PyInstaller recipes are `pyinstaller mmc.spec` for directory mode and
+`pyinstaller mmc_onefile.spec` for single-file mode. The portable Windows build uses the
+existing x64 launcher and embedded Python 3.12 runtime. See the [offline staging instructions](documentation/Windows.md).
+Do not reuse native Python 3.9 modules in this runtime.
 
-Solution 1A:  
-Some systems may require that `Python.Runtime.dll` is 'unblocked' manually.   
-To do this:  
-    1). Navigate to MMCS\pythonnet\runtime  
-    2). Right-click the file `Python.Runtime.dll` and select Properties.    
-    3). Check Unblock in the bottom right-hand corner.  
+## Reporting problems
 
-Solution 1B:  
-Some systems may require administrative privileges to run the program. Right click `MMCS.exe` and press "Run as Administrator."
-
-Solution 1C:
-Ensure that the ThorLabs Kinesis Software is installed as discussed in Pre-Requisites.
-
-# Advanced Usage
-## via Executable
-The executable is available within the MMCS zip archive included with each release. Download and extract the archive to access and run MMCS.exe. See the [releases page](https://github.com/mitbailey/MMC/releases) for details.  
-
-## via Source Code
-Run: `python mmc.py`   
-
-
-# Compilation (One Directory - Fast Startup, 1 GB)
-
-The One Directory compilation method produces a larger set of files but starts up significantly faster than the One File method. For software versions 0.7.1 and newer, this method is used to compile the zip archive and executable available on the [releases page](https://github.com/mitbailey/MMC/releases).
-
-## Prerequisites
-See requirements.txt for requirements.
-
-`pip install -r requirements.txt`
-
-Additionally, you may need to manually install PyQtWebEngine:
-
-`pip install PyQtWebEngine`  
-
-## Pipenv Setup
-`cd MMC`  
-`pipenv install requests`  
-
-## Compilation
-`pipenv run pyinstaller mmc.spec`
-
-Outputs MMC/dist/MMCS/MMCS.exe
-
-# Compilation (One File - Slow Startup, 400 MB)
-
-The One File compilation method produces a smaller file but starts up significantly slower than the One Directory method. For software versions 0.7 and older, this method is used to compile the executable available on the [releases page](https://github.com/mitbailey/MMC/releases).
-
-`pyinstaller mmc_onefile.spec`  
-
-Outputs MMC/dist/mmc.exe
+Open an [issue in this fork](https://github.com/zxc-1/MMC/issues) with the build, device model,
+steps, expected behavior and actual result. Remove identifying information from logs and examples.
+Submit changes against this fork's `master` branch.
 
 # Licensing
 

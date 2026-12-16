@@ -24,7 +24,7 @@
 
 # import serial
 from __future__ import annotations
-import threading
+from drivers.status_monitor import StatusMonitor
 import time
 from utilities import ports_finder
 from utilities import safe_serial
@@ -33,7 +33,7 @@ from utilities import log
 
 from .stagedevice import StageDevice
 
-class MP_789A_4(StageDevice):
+class MP_789A_4(StatusMonitor, StageDevice):
     WR_DLY = 0.05
     HSM = 4
     MAX_VEL = 60000
@@ -90,29 +90,12 @@ class MP_789A_4(StageDevice):
         # time.sleep(MP_789A_4.WR_DLY)
         # rx = self.s.read(128)#.decode('utf-8').rstrip()
 
-        rx = self.s.xfer([b' '])
-
-        log.debug(rx)
-
-        # Check the response to ensure connection to a 789A-4.
-        if rx is None or rx == b'':
-            raise RuntimeError('Response timed out.')
-        elif rx == b' v2.55\r\n#\r\n':
-            log.info('McPherson model 789A-4 Scan Controller found.')
-        elif rx == b' #\r\n':
-            log.info('McPherson model 789A-4 Scan Controller already initialized.')
-        else:
-            raise RuntimeError('Invalid response.')
-
-        if self.s is None:
-            raise RuntimeError('self.s is None')
-
-        # Starting movement watchdog.
-        self.movement_status_tid = threading.Thread(target=self.movement_status_thread)
-        self.movement_status_tid.start()
-
-        # Home the 789A-4.
-        # self.home()
+        try:
+            self._handshake(0.1)
+            self._start_monitor()
+        except Exception:
+            self.close()
+            raise
 
     def movement_status_thread(self):
         # This thread runs in the background.
@@ -120,8 +103,7 @@ class MP_789A_4(StageDevice):
         # The middleware calls the external is_moving() function.
         # This way we can ensure that the device is only queried for movement status when it is safe to do so.
 
-        while True:
-            time.sleep(0.25)
+        while not self._shutdown.wait(0.25):
 
             axis_moving = self._moving
 
@@ -439,7 +421,7 @@ class MP_789A_4(StageDevice):
         log.debug('789 _status:', status)
         time.sleep(MP_789A_4.WR_DLY)
 
-        if ('0' in status) and ('+' not in status and '-' not in status):
+        if self.status_idle(status):
             # self._moving = False
             moving = False
         else:
@@ -462,6 +444,38 @@ class MP_789A_4(StageDevice):
         return self._homing
 
     # Moves to a position, in steps, based on the software's understanding of where it last was.
+    @staticmethod
+    def status_idle(raw):
+        if isinstance(raw,bytes):
+            raw = raw.decode("ascii")
+        return raw.strip().removesuffix('#').strip().removeprefix('^').strip() == '0'
+
+    @staticmethod
+    def relative_command(steps):
+        if type(steps) is not int or not 0 < abs(steps) < 2**31:
+            raise ValueError("Invalid motor steps")
+        return b'%+d' % steps
+
+    @staticmethod
+    def move_checked(link, key, delta, settings):
+        if not link._idle(key):
+            raise RuntimeError(f"{key} busy")
+        link._clear(key)
+        link._command(key, b"V%d" % settings["velocity"])
+        deadline = time.monotonic() + settings["timeout"]
+        try:
+            link._command(key, MP_789A_4.relative_command(delta))
+            settled = 0
+            while settled < 2:
+                link._wait(.05)
+                settled = settled + 1 if link._idle(key) else 0
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"{key} movement timed out")
+            link._clear(key)
+        except Exception:
+            link._halt(key)
+            raise
+
     def move_to(self, position: int, backlash: int):
         """ Moves to a position based on the software's understanding of where the 789A-4 last was.
             Position information is not tracked by the 789A-4.
@@ -472,8 +486,7 @@ class MP_789A_4(StageDevice):
         """
 
         if self._homing or self._moving or self._backlash_lock:
-            log.warn(f'Device is homing ({self._homing}), moving ({self._moving}), or performing backlash correction ({self._backlash_lock}). Cannot move.')
-            return
+            raise RuntimeError('MP 789A-4 busy')
         
         # self.moving_poll_mutex.acquire()
         self._moving = True
@@ -573,7 +586,7 @@ class MP_789A_4(StageDevice):
             log.debug([b'+%d'%(steps)])
             # self.s.write(b'+%d'%(steps))
 
-            self.s.xfer([b'+%d'%(steps)])
+            self.s.xfer([self.relative_command(steps)])
             time.sleep(MP_789A_4.WR_DLY)
         elif steps < 0:
             # Verify we are not at the lower limit.
@@ -586,12 +599,11 @@ class MP_789A_4(StageDevice):
             log.debug(b'-%d'%(steps))
             # self.s.write(b'-%d'%(steps * -1))
 
-            self.s.xfer([b'-%d'%(steps)])
+            self.s.xfer([self.relative_command(steps)])
             time.sleep(MP_789A_4.WR_DLY)
         else:
-            log.info('Not moving (0 steps).')
+            self._moving = False
             return
-        self._position += steps
 
         self._moving = True
         if not backlash_bypass:
@@ -606,6 +618,10 @@ class MP_789A_4(StageDevice):
         log.debug('FINISHED BLOCKING because moving is', self._moving)
         time.sleep(MP_789A_4.WR_DLY)
         
+        if self.stop_queued:
+            raise InterruptedError('MP 789A-4 stopped')
+        self._position += steps
+
     def set_home_speed_mult(self, speed):
         log.info(f'Setting home speed multiplier to {speed}.')
         self._home_speed_mult = speed
@@ -657,10 +673,6 @@ class MP_789A_4(StageDevice):
     
     def open(self):
         pass
-
-    def close(self):
-        self.s.close()
-
 
 class MP_789A_4_DUMMY(StageDevice):
     def backend(self)->str:

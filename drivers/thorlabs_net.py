@@ -1,7 +1,7 @@
 #
 # @file thorlabs_net.py
 # @author Mit Bailey (mitbailey@outlook.com)
-# @brief Driver for the McPherson Model 789A-4 Scan Controller.
+# @brief Load the Windows Kinesis assemblies for the Thorlabs K-Cube.
 # @version See Git tags for version information.
 # @date 2024.05.23
 # 
@@ -23,17 +23,28 @@
 #
 
 import os
-import time
+from pathlib import Path
 import sys
+
+if sys.platform != "win32":
+    raise OSError("Kinesis requires Windows x64")
+
+directory = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Thorlabs" / "Kinesis"
+assemblies = [directory / f"Thorlabs.MotionControl.{name}.dll"
+              for name in ("DeviceManagerCLI", "GenericMotorCLI", "KCube.StepperMotorCLI")]
+for library in assemblies:
+    if not library.is_file():
+        raise FileNotFoundError(library)
+
 import clr
 
-# Add References to .NET libraries
-clr.AddReference("C:\\Program Files\\Thorlabs\\Kinesis\\Thorlabs.MotionControl.DeviceManagerCLI.dll")
-clr.AddReference("C:\\Program Files\\Thorlabs\\Kinesis\\Thorlabs.MotionControl.GenericMotorCLI.dll")
-clr.AddReference("C:\\Program Files\\Thorlabs\\Kinesis\\ThorLabs.MotionControl.KCube.StepperMotorCLI.dll")
+if str(directory) not in sys.path:
+    sys.path.append(str(directory))
+_dll_path = os.add_dll_directory(str(directory))
+for library in assemblies:
+    clr.AddReference(str(library))
 
-from Thorlabs.MotionControl.DeviceManagerCLI import *
-from Thorlabs.MotionControl.GenericMotorCLI import *
-from Thorlabs.MotionControl.KCube.StepperMotorCLI import *
-from System import Decimal, Int32  # necessary for real world units
-
+from Thorlabs.MotionControl.DeviceManagerCLI import DeviceConfiguration, DeviceManagerCLI
+from Thorlabs.MotionControl.GenericMotorCLI import MotorDirection
+from Thorlabs.MotionControl.KCube.StepperMotorCLI import KCubeStepper
+from System import Int32

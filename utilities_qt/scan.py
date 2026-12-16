@@ -1,12 +1,12 @@
 #
 # @file scan.py
 # @author Mit Bailey (mitbailey@outlook.com)
-# @brief 
+# @brief
 # @version See Git tags for version information.
 # @date 2023.02.1
-# 
+#
 # @copyright Copyright (c) 2022
-# 
+#
 # This program is free software: you can redistribute it and/or modify
 # it under the terms of the GNU General Public License as published by
 # the Free Software Foundation, either version 3 of the License, or
@@ -22,555 +22,174 @@
 #
 #
 
-# OS and SYS Imports
-import os
-import sys
-import time
+"""Qt adapter for the shared manual and queue engine."""
+from PyQt5.QtCore import QObject, pyqtSignal, pyqtSlot, QThread
+from measurement.watchdog import ControlLost
+from measurement.tasks import ManualTask
+from measurement.control import ManualRequest
+from measurement.acquisition import (AXES, Acquisition, Cancelled, Equipment, Events,
+                                     Settings, ScanAxis, SampleScanType, wavelengths)
 
-# PyQt Imports
-from PyQt5.QtCore import (pyqtSignal, QThread)
-from PyQt5.QtWidgets import (QMainWindow, QMessageBox)
 
-# More Standard Imports
-from time import sleep
-# import weakref
-import numpy as np
-import datetime as dt
-# from functools import partial
-from enum import Enum
+def manual_request(view, axis=ScanAxis.MAIN, *, lines=None, move=False):
+    values = dict(first_id=view.global_scan_id,
+                  output=view.data_save_directory if view.autosave_data_bool else None,
+                  averages=getattr(view, "per_detection_averages", 1),
+                  delay=getattr(view, "detection_delay", 0), settle=view.scan_start_delay)
+    if move or lines is not None:
+        return ManualRequest(**values, lines=tuple(lines) if lines is not None else None)
+    suffix, field = {ScanAxis.MAIN: ("", "scan_repeats"),
+                     ScanAxis.SAMPLE: ("_2", "scan_repeats_3"),
+                     ScanAxis.DETECTOR: ("_3", "scan_repeats_4")}[axis]
+    counter = getattr(view, field, None)
+    grid = tuple(getattr(view, name + "_set_spinbox" + suffix).value()
+                 for name in ("start", "end", "step"))
+    return ManualRequest(**values, axis=axis, mode=view.scan_type_combo.currentIndex(),
+                         grid=grid, repeats=int(counter.value()) if counter is not None else 0)
 
-import matplotlib
-matplotlib.use('Qt5Agg')
 
-from utilities import version
-from utilities import log
+class Worker(QThread):
+    error = pyqtSignal(str, str)
 
-class ScanAxis(Enum):
-    MAIN = 0
-    SAMPLE = 1
-    DETECTOR = 2
-    MULTI = 3
+    def __init__(self, job, request, queued, repeats):
+        self.repeats = repeats
+        super().__init__()
+        self.job = job
+        self.request = request
+        self.queued = queued
 
-class SampleScanType(Enum):
-    ROTATION = 0
-    TRANSLATION = 1
-    THETA2THETA = 2 
+    def run(self):
+        try:
+            if self.queued:
+                self.job.queue(self.request)
+            else:
+                self.job.series(*self.request, repeats=self.repeats)
+        except (Cancelled, ControlLost):
+            self.job.events.status("STOPPED")
+        except Exception as error:
+            self.error.emit("Queue failed" if self.queued else "Scan failed", str(error))
 
-class Scan(QThread):
-    SIGNAL_status_update = pyqtSignal(str)
-    SIGNAL_progress = pyqtSignal(int, float)
-    SIGNAL_complete = pyqtSignal()
 
-    SIGNAL_data_begin = pyqtSignal(int, int, int, dict) # scan index, which detector, redundant
-    SIGNAL_data_update = pyqtSignal(int, int, int, float, float) # scan index, which detector, xdata, ydata (to be appended into index)
-    SIGNAL_data_complete = pyqtSignal(int, int, str) # scan index, which detector, redundant
+class Scan(QObject):
+    """Lives on the UI thread. Only signals and frozen values cross the boundary."""
+    status = pyqtSignal(str)
+    progress = pyqtSignal(int, float)
+    begin = pyqtSignal(int, int, int, dict)
+    point = pyqtSignal(int, int, int, float, float)
+    commit = pyqtSignal(object, int, int, str, object)
+    controls = pyqtSignal(str, tuple)
+    hold_seconds = 1.0
+    wavelengths = staticmethod(wavelengths)
 
-    SIGNAL_error = pyqtSignal(str, str)
-
-    def __init__(self, parent: QMainWindow):
-        super(Scan, self).__init__()
-        self.other: MMC_Main = parent
-        self.SIGNAL_status_update.connect(self.other.scan_status_update)
-        self.SIGNAL_progress.connect(self.other.scan_progress)
-        self.SIGNAL_complete.connect(self.other.scan_complete)
-        self.SIGNAL_data_begin.connect(self.other.scan_data_begin)
-        self.SIGNAL_data_update.connect(self.other.scan_data_update)
-        self.SIGNAL_data_complete.connect(self.other.scan_data_complete)
-        self.SIGNAL_error.connect(self.other.QMessageBoxCritical)
-        log.debug('mainWindow reference in scan init: %d'%(sys.getrefcount(self.other) - 1))
-        self._last_scan = -1
+    def __init__(self, view, *, heartbeat=None):
+        super().__init__()
+        self.view = view
+        self.heartbeat = heartbeat
+        self.status.connect(view.scan_status_update)
+        self.progress.connect(view.scan_progress)
+        self.begin.connect(view.scan_data_begin)
+        self.point.connect(view.scan_data_update)
+        self.commit.connect(self._commit)
+        self.controls.connect(self._display)
+        self.worker = self.claim = None
         self.ctrl_axis = ScanAxis.MAIN
-        self.internal_scan_no = 0
-        self.done = True
 
-    def __del__(self):
-        self.wait()
+    def _controls(self, axis):
+        suffix = {ScanAxis.MAIN: "", ScanAxis.SAMPLE: "_2", ScanAxis.DETECTOR: "_3"}[axis]
+        return tuple(getattr(self.view, field + "_set_spinbox" + suffix)
+                     for field in ("start", "end", "step"))
 
-    def argstart(self, ctrl_axis: ScanAxis):
-        self.ctrl_axis = ctrl_axis
-        self.start()
+    @pyqtSlot(str, tuple)
+    def _display(self, code, values):
+        axis, sample_type, _ = AXES[code]
+        if axis == ScanAxis.SAMPLE:
+            self.view.scan_type_combo.setCurrentIndex(sample_type.value)
+        for ctrl, value in zip(self._controls(axis), values):
+            ctrl.setValue(value)
 
-    # def run(self, ctrl_axis: ScanAxis):
-    def run(self):
-        ctrl_axis = self.ctrl_axis
+    @pyqtSlot(object, int, int, str, object)
+    def _commit(self, identity, which, number, kind, folder):
+        if self.claim is identity:
+            self.view.scan_data_complete(which, number, kind, folder)
 
-        which_detector = self.other.UIE_mgw_enabled_detectors_qcb.currentIndex()
-        if which_detector == 0:
-            active_detectors = self.other.detectors
-        else:
-            active_detectors = [self.other.detectors[which_detector - 1]]
-
-        log.debug('self.other.detectors: %s'%(self.other.detectors))
-        log.debug('active_detectors: %s'%(active_detectors))
-        log.debug('which detector: %d'%(which_detector))
-        log.debug('qcb index: %d'%(self.other.UIE_mgw_enabled_detectors_qcb.currentIndex()))
-
-        self.other.disable_movement_sensitive_buttons(True)
-        log.debug(self.other)
-        log.info("Save to file? " + str(self.other.autosave_data_bool))
-        self.SIGNAL_status_update.emit("PREPARING")
-        sav_files = []
-        tnow = dt.datetime.now()
-        
-        if (self.other.autosave_data_bool):
-            log.info('Autosaving')
-            filetime = tnow.strftime('%Y%m%d%H%M%S')
-
-            for i, detector in enumerate(active_detectors):
-                filename = '%s%s_%s_%d_data.csv'%(self.other.data_save_directory, filetime, detector.short_name(), i)
-                os.makedirs(os.path.dirname(filename), exist_ok=True)
-                sav_files.append(open(filename, 'w'))
-
-        if ctrl_axis == ScanAxis.MAIN:
-            start = self.other.UIE_mgw_start_qdsb.value()
-            stop = self.other.UIE_mgw_stop_qdsb.value()
-            step = self.other.UIE_mgw_step_qdsb.value()
-        elif ctrl_axis == ScanAxis.SAMPLE:
-            start = self.other.UIE_mgw_sm_start_set_qdsb.value()
-            stop = self.other.UIE_mgw_sm_end_set_qdsb.value()
-            step = self.other.UIE_mgw_sm_step_set_qdsb.value()
-        elif ctrl_axis == ScanAxis.DETECTOR:
-            start = self.other.UIE_mgw_dm_start_set_qdsb.value()
-            stop = self.other.UIE_mgw_dm_end_set_qdsb.value()
-            step = self.other.UIE_mgw_dm_step_set_qdsb.value()
-
-        log.info("SCAN QTHREAD")
-        log.info("Start | Stop | Step")
-        log.info(start, stop, step)
-
-        if step == 0:# or start == stop:
-            for f in sav_files:
-                if (f is not None):
-                    f.close()
-            self.SIGNAL_complete.emit()
-            return
-        
-        temporal = False
-        if start == stop:
-            temporal = True
-            temporal_loc = start
-            # Do a temporal scan, i.e. don't move in wavelength.
-            # scanrange = np.full(step, start)
-            scanrange = np.arange(0, step, 1)
-            # scanrange = np.arange(start, stop + 10, 1)
-
-            log.info(f"Scan Range (temporal) using {start}, {stop + 10}, {1}")
-        else:
-            scanrange = np.arange(start, stop + step, step)
-            log.info(f"Scan Range (spatial) using {start}, {stop + step}, {step}")
-        log.info("Scan Range: %s"%(scanrange))
-        nidx = len(scanrange)
-
-        scan_type = SampleScanType(self.other.UIE_mgw_sm_scan_type_qcb.currentIndex())
-
-        short_name = ''
-
+    def prepare(self, axis=ScanAxis.MAIN, *, queue=None, form=None):
+        view = self.view
+        claim = ManualTask(view.operations, queue is not None)
         try:
-            if ctrl_axis == ScanAxis.MAIN:
-                short_name = self.other.motion_controllers.main_drive_axis.short_name()
-            elif ctrl_axis == ScanAxis.SAMPLE:
-                short_name = self.other.motion_controllers.sample_rotation_axis.short_name()
-            elif ctrl_axis == ScanAxis.DETECTOR:
-                short_name = self.other.motion_controllers.detector_rotation_axis.short_name()
+            form = form or manual_request(view, axis, lines=queue)
+            motors = view.motion_controllers
+            equipment = Equipment(motors.main_drive_axis, motors.sample_rotation_axis,
+                                  motors.sample_translation_axis, motors.detector_rotation_axis,
+                                  tuple(view.detectors))
+            settings = Settings(form.first_id, view.enabled_detectors.currentIndex(),
+                                view.mes_sign, view.zero_ofst, form.settle, form.output,
+                                getattr(view, "dummy", False) is True, self.hold_seconds)
+            if queue is None:
+                request = (axis, SampleScanType(form.mode), form.grid)
             else:
-                log.error(f'Invalid control axis ({ctrl_axis}; {scan_type}).')
-        except Exception as e:
-            log.error('Exception: Short Name Acquisition Failure - Failed to find axis short name: %s'%(e))
-            self.SIGNAL_error.emit('Short Name Acquisition Failure', 'Failed to find axis short name: %s'%(e))
-            self.SIGNAL_complete.emit()
-            return
+                request = form.lines
+            emit = self.commit.emit
+            events = Events(lambda *args: emit(claim, *args), self.status.emit, self.progress.emit,
+                            self.begin.emit, self.point.emit, self.controls.emit)
+            job = Acquisition(equipment, settings, events)
+            self.finishing = False
+            self.worker = Worker(job, request, queue is not None, form.repeats)
+            self.worker.finished.connect(self._finished)
+            self.worker.error.connect(view.QMessageBoxCritical)
+            self.ctrl_axis, self.claim = axis, claim
+            view.disable_movement_sensitive_buttons(True)
+        except Exception:
+            self.claim = None
+            claim.finish()
+            raise
 
-        # Partial zeroing manuever.
-        self.SIGNAL_status_update.emit("ZEROING")
-        prep_pos = start * 0.85
-
-        # Only perform zeroing manuever if we are the KST-x01.
-        if 'KST' in short_name: # only do zeroing if its a KST-x01.
-            # MOVES TO ZERO PRIOR TO BEGINNING A SCAN
-            self.SIGNAL_status_update.emit("ZEROING")
-            # prep_pos = int((0 + self.other.zero_ofst))
-
-            prep_pos = 0
-
+    def start(self, axis=ScanAxis.MAIN, *, queue=None, form=None):
         try:
-            log.info('107: Moving to', prep_pos)
-
-            log.debug('ctrl_axis: %s'%(ctrl_axis))
-            log.debug('scan_type: %s'%(scan_type))
-
-            if ctrl_axis == ScanAxis.MAIN:
-                log.info('ctrl_axis == ScanAxis.MAIN')
-                self.other.motion_controllers.main_drive_axis.move_to(prep_pos, True)
-                log.info('Complete move command.')
-            elif ctrl_axis == ScanAxis.SAMPLE:
-                log.info('ctrl_axis == ScanAxis.SAMPLE')
-                if scan_type == SampleScanType.ROTATION:
-                    log.info('scan_type == SampleScanType.ROTATION')
-                    self.other.motion_controllers.sample_rotation_axis.move_to(prep_pos, True)
-                elif scan_type == SampleScanType.TRANSLATION:
-                    log.info('scan_type == SampleScanType.TRANSLATION')
-                    self.other.motion_controllers.sample_translation_axis.move_to(prep_pos, True)
-                elif scan_type == SampleScanType.THETA2THETA:
-                    log.info('scan_type == SampleScanType.THETA2THETA')
-                    self.other.motion_controllers.sample_rotation_axis.move_to(prep_pos, True)
-                    self.other.motion_controllers.detector_rotation_axis.move_to(prep_pos * 2, True)
-                else:
-                    log.error(f'Invalid scan type for control axis: sample ({ctrl_axis}; {scan_type}).')
-            elif ctrl_axis == ScanAxis.DETECTOR:
-                log.info('ctrl_axis == ScanAxis.DETECTOR')
-                self.other.motion_controllers.detector_rotation_axis.move_to(prep_pos, True)
-            else:
-                log.error(f'Invalid control axis ({ctrl_axis}; {scan_type}).')
-
-            log.info('109: Done with', prep_pos)
-        except Exception as e:
-            log.error('Exception: Move Failure - Axis failed to move: %s'%(e))
-            self.SIGNAL_error.emit('Move Failure', 'Axis failed to move: %s'%(e))
-            self.SIGNAL_complete.emit()
+            self.prepare(axis, queue=queue, form=form)
+        except Exception as error:
+            self.view.QMessageBoxCritical("Scan", str(error))
             return
-            
-        log.info('Holding for 1 second.')
-
-        self.SIGNAL_status_update.emit("HOLDING")
-        sleep(1)
-
-        log.info('Held for 1 second.')
-
-        self._xdata = []
-        self._ydata = []
-
-        log.info('Creating data arrays for detectors.')
-
-        for detector in active_detectors:
-            self._xdata.append([])
-            self._ydata.append([])
-
-        log.info('Getting scan ID.')
-
-        # self._scan_id = self.other.table_list[0].scanId
-        # self._scan_id = self.other.global_scan_id
-        self.last_global_scan_id = self.other.global_scan_id
-
-        log.info('Global Scan ID:', self.other.global_scan_id)
-        log.info('Internal Scan No:', self.internal_scan_no)
-
-        if ctrl_axis == ScanAxis.MAIN:
-            metadata = {'tstamp': tnow, 'steps_per_value': self.other.motion_controllers.main_drive_axis.get_steps_per_value(), 'mm_per_nm': 0, 'lam_0': self.other.zero_ofst, 'scan_id': self.last_global_scan_id}
-        elif ctrl_axis == ScanAxis.SAMPLE:
-            if scan_type == SampleScanType.ROTATION:
-                metadata = {'tstamp': tnow, 'steps_per_value': self.other.motion_controllers.sample_rotation_axis.get_steps_per_value(), 'mm_per_nm': 0, 'lam_0': self.other.zero_ofst, 'scan_id': self.last_global_scan_id}
-            elif scan_type == SampleScanType.TRANSLATION:
-                metadata = {'tstamp': tnow, 'steps_per_value': self.other.motion_controllers.sample_translation_axis.get_steps_per_value(), 'mm_per_nm': 0, 'lam_0': self.other.zero_ofst, 'scan_id': self.last_global_scan_id}
-            elif scan_type == SampleScanType.THETA2THETA:
-                metadata = {'tstamp': tnow, 'steps_per_value': self.other.motion_controllers.sample_rotation_axis.get_steps_per_value(), 'mm_per_nm': 0, 'lam_0': self.other.zero_ofst, 'scan_id': self.last_global_scan_id}
-            else:
-                log.error(f'Invalid scan type for control axis: sample ({ctrl_axis}; {scan_type}).')
-        elif ctrl_axis == ScanAxis.DETECTOR:
-            metadata = {'tstamp': tnow, 'steps_per_value': self.other.motion_controllers.detector_rotation_axis.get_steps_per_value(), 'mm_per_nm': 0, 'lam_0': self.other.zero_ofst, 'scan_id': self.last_global_scan_id}
-        else:
-            log.error(f'Invalid control axis ({ctrl_axis}; {scan_type}).')
-
         try:
-            time.sleep(self.other.scan_start_delay)
-        except Exception as e:
-            log.error('Exception: Scan Start Delay - Failed to sleep: %s'%(e))
+            if self.heartbeat:
+                self.worker.job.supervise(self.heartbeat)
+            self.worker.start()
+        except Exception as error:
+            self._finished()
+            self.view.QMessageBoxCritical("Scan", str(error))
 
-        log.info('Emitting data begin signal.')
+    def report_timeout(self):
+        if not self.claim:
+            return
+        if self.finishing:
+            self._finished()
+            return
+        message = self.claim.timeout(self.worker.job)
+        if message:
+            self.view.scan_status_update("CHECK POSITION")
+            self.view.QMessageBoxCritical("测量中断", message)
 
-        # This ensures that the 'i' is the index of the detector in the Main GUI's list, not just always 0 if we only have one active detector.
-        for det_idx, det in enumerate(self.other.detectors):
-            if det in active_detectors:
-                self.SIGNAL_data_begin.emit(which_detector, det_idx, self.last_global_scan_id, metadata)
-
-        # log.info('Waiting for scan ID to change.')
-
-        # while self.scanId == self.other.table_list[0].scanId: # spin until that happens
-        #     continue``
-
-        start = time.time()
-        task_i = 0
-        for idx, dpos in enumerate(scanrange):
-            log.debug('STARTING SCAN LOOP SECTION')
-
-            if temporal:
-                dpos = temporal_loc
-
-            if not self.other.scanRunning:
-                log.error('scanRunning False, stop button may have been pressed (A). Scan stopped before it started.')
-                break
-            self.SIGNAL_status_update.emit("MOVING")
-            
-            try:
-                log.debug('138: Moving to', dpos)
-                log.debug('MOVING TO')
-
-                if ctrl_axis == ScanAxis.MAIN:
-                    self.other.motion_controllers.main_drive_axis.move_to(dpos, True)
-                elif ctrl_axis == ScanAxis.SAMPLE:
-                    if scan_type == SampleScanType.ROTATION:
-                        self.other.motion_controllers.sample_rotation_axis.move_to(dpos, True)
-                    elif scan_type == SampleScanType.TRANSLATION:
-                        self.other.motion_controllers.sample_translation_axis.move_to(dpos, True)
-                    elif scan_type == SampleScanType.THETA2THETA:
-                        self.other.motion_controllers.sample_rotation_axis.move_to(dpos, True)
-                        self.other.motion_controllers.detector_rotation_axis.move_to(dpos * 2, True)
-                elif ctrl_axis == ScanAxis.DETECTOR:
-                    self.other.motion_controllers.detector_rotation_axis.move_to(dpos, True)
-                
-                log.debug('DONE MOVING TO')
-
-                log.debug('140: Done with', dpos)
-            except Exception as e:
-                log.error('QMessageBox.Critical: Move Failure - Axis failed to move: %s'%(e))
-                self.SIGNAL_error.emit('Move Failure', 'Axis failed to move: %s'%(e))
-                break
-            log.debug("Getting axis position.")
-
-            log.debug('GETTING POSITION')
-
-            if ctrl_axis == ScanAxis.MAIN:
-                pos = self.other.motion_controllers.main_drive_axis.get_position()
-            elif ctrl_axis == ScanAxis.SAMPLE:
-                if scan_type == SampleScanType.ROTATION:
-                    pos = self.other.motion_controllers.sample_rotation_axis.get_position()
-                elif scan_type == SampleScanType.TRANSLATION:
-                    pos = self.other.motion_controllers.sample_translation_axis.get_position()
-                elif scan_type == SampleScanType.THETA2THETA:
-                    pos = self.other.motion_controllers.sample_rotation_axis.get_position()
-                    det_pos = self.other.motion_controllers.detector_rotation_axis.get_position()
-            elif ctrl_axis == ScanAxis.DETECTOR:
-                pos = self.other.motion_controllers.detector_rotation_axis.get_position()
-
-            log.debug('DONE GETTING POSITION')
-
-            log.debug("Emitting status update signal SAMPLING.")
-            self.SIGNAL_status_update.emit("SAMPLING")
-
-            i=0
-            log.debug("Beginning loop.")
-            for i, detector in enumerate(active_detectors):
-                task_i += 1
-                mes = detector.detect()
-                log.debug(mes)
-
-                # idx: index of which step in the scan
-                # nidx: total num of steps
-
-                log.debug(f"Emitting progress signal: {((task_i) / (nidx * len(active_detectors))) * 100.0}")
-                log.debug(f"Progress signal components: task_i: {task_i}, nidx: {nidx}, len(active_detectors): {len(active_detectors)}")
-                elapsed_time = time.time() - start
-                percent_done = (task_i / (nidx * len(active_detectors)))
-                remaining_time = elapsed_time / percent_done - elapsed_time
-                self.SIGNAL_progress.emit( int((task_i / (nidx * len(active_detectors))) * 100.0), remaining_time )
-                # First half is wrong 2nd half is fine
-                # It should be 
-                
-                log.debug("Appending data.")
-                if (i != 0) and (ctrl_axis == ScanAxis.SAMPLE) and (scan_type == SampleScanType.THETA2THETA):
-
-                    if temporal:
-                        log.debug(f"Appending detector position {idx}")
-                        self._xdata[i].append((((idx))))
-                    else:
-                        log.debug(f"Appending detector position {det_pos}")
-                        self._xdata[i].append((((det_pos))))
-                else:
-                    if temporal:
-                        log.debug(f"Appending position {idx}")
-                        self._xdata[i].append((((idx))))
-                    else:
-                        log.debug(f"Appending position {pos}")
-                        self._xdata[i].append((((pos))))
-                self._ydata[i].append(self.other.mes_sign * mes)
-                log.debug(f'_ydata[i][-1]: {self._ydata[i][-1]}')
-                
-                # Find what detector index we are currently dealing with.
-                det_idx = -1
-                for j, det in enumerate(self.other.detectors):
-                    if det == detector:
-                        det_idx = j
-                if det_idx == -1:
-                    log.error('Could not find detector index.')
-                self.SIGNAL_data_update.emit(which_detector, self.last_global_scan_id, det_idx, self._xdata[i][-1], self._ydata[i][-1])
-
-                log.debug(sav_files)
-                if len(sav_files) > 0 and sav_files[i] is not None:
-                    if idx == 0:
-                        log.debug(f"Save files [{i}]")
-                        sav_files[i].write('# DATA RECORDED IN SOFTWARE VERSION: %sv%s\n'%(version.__short_name__, version.__version__))
-                        sav_files[i].write('# %s\n'%(tnow.strftime('%Y-%m-%d %H:%M:%S')))
-
-                        if ctrl_axis == ScanAxis.MAIN:
-                            sav_files[i].write('# Steps/mm: %f\n'%(self.other.motion_controllers.main_drive_axis.get_steps_per_value()))
-                        elif ctrl_axis == ScanAxis.SAMPLE:
-                            if scan_type == SampleScanType.ROTATION:
-                                sav_files[i].write('# Steps/mm: %f\n'%(self.other.motion_controllers.sample_rotation_axis.get_steps_per_value()))
-                            elif scan_type == SampleScanType.TRANSLATION:
-                                sav_files[i].write('# Steps/mm: %f\n'%(self.other.motion_controllers.sample_translation_axis.get_steps_per_value()))
-                            elif scan_type == SampleScanType.THETA2THETA:
-                                sav_files[i].write('# Steps/mm: %f\n'%(self.other.motion_controllers.sample_rotation_axis.get_steps_per_value()))
-                        elif ctrl_axis == ScanAxis.DETECTOR:
-                            sav_files[i].write('# Steps/mm: %f\n'%(self.other.motion_controllers.detector_rotation_axis.get_steps_per_value()))
-                        
-                        sav_files[i].write('# mm/nm: %e; lambda_0 (nm): %e\n'%(0, self.other.zero_ofst))
-                        sav_files[i].write('# Position (step),Position (nm),Mean Current(A),Status/Error Code\n')
-                    # process buf
-                    # 1. split by \n
-
-                    buf = '%d,%e,%e\n'%(pos, ((pos)) - self.other.zero_ofst, self.other.mes_sign * mes)
-                    sav_files[i].write(buf)
-
-                i += 1
-
-                log.debug('DONE LOOP SECTION')
-
-        for sav_file in sav_files:
-            if (sav_file is not None):
-                sav_file.close()
-        self.other.num_scans += 1
-
-        self.SIGNAL_complete.emit()
-        
-        self.SIGNAL_data_complete.emit(which_detector, self.last_global_scan_id, 'main')
-
-        log.debug('mainWindow reference in scan end: %d'%(sys.getrefcount(self.other) - 1))
-
-        self.done = True
+    @pyqtSlot()
+    def _finished(self):
+        if not self.claim:
+            return
+        self.finishing = True
+        claim, job = self.claim, self.worker.job
+        if not claim.finish(job):
+            self.view.scan_status_update("CHECK POSITION")
+            return
+        self.claim = None
+        message = claim.timeout(job)
+        self.view.scan_complete()
+        if message:
+            self.view.QMessageBoxCritical("测量中断", message)
 
     @property
-    def xdata(self, which_detector: int):
-        return np.array(self._xdata[which_detector], dtype=float)
-    
-    @property
-    def ydata(self, which_detector: int):
-        return np.array(self._ydata[which_detector], dtype=float)
+    def success(self):
+        return self.worker.job.success and not self.worker.job.cancelled.is_set()
 
-    # @property
-    # def scanId(self):
-    #     return self.last_global_scan_id
+    def isRunning(self):
+        return self.claim is not None
 
-class QueueExecutor(QThread):
-    SIGNAL_error = pyqtSignal(str, str)
-    SIGNAL_complete = pyqtSignal()
-
-    def __init__(self, parent: QMainWindow):
-        super(QueueExecutor, self).__init__()
-        self.other: MMC_Main = parent
-        self._queue = []
-        self._running = False
-        self.SIGNAL_error.connect(self.other.QMessageBoxCritical)
-        self.SIGNAL_complete.connect(self.other.scan_complete)
-
-    def set_scan_obj(self, scan_obj: Scan):
-        self._scan_obj = scan_obj
-
-    def set_queue(self, queue: list):
-        self._queue = queue
-
-    def run(self):
-        log.info('QueueExecutor - Beginning processing of the following queue: %s'%(self._queue))
-
-        for cmd in self._queue:
-            log.info('QueueExecutor - Processing command: %s'%(cmd))
-
-            args = cmd.split(' ')
-
-            if cmd.startswith('#') or cmd == '':
-                log.info('QueueExecutor - Skipping comment or empty line.')
-                continue
-            
-            log.debug('Setting scanRunning to True.')
-            self.other.scanRunning = True
-            self.other.disable_movement_sensitive_buttons(True)
-
-            if args[0] == 'RUN':
-                if args[1] == 'MDA' or args[1] == 'SRA' or args[1] == 'SAA' or args[1] == 'STA' or args[1] == 'DRA':
-                    if args[1] == 'MDA':
-                        log.info('QueueExecutor - Running MDA scan.')
-                        self.other.scan.ctrl_axis = ScanAxis.MAIN
-                    elif args[1] == 'SRA':
-                        log.info('QueueExecutor - Running SRA scan.')
-                        self.other.scan.ctrl_axis = ScanAxis.SAMPLE
-                        self.other.scan.type = SampleScanType.ROTATION
-                    elif args[1] == 'STA':
-                        log.info('QueueExecutor - Running STA scan.')
-                        self.other.scan.ctrl_axis = ScanAxis.SAMPLE
-                        self.other.scan.type = SampleScanType.TRANSLATION
-                    elif args[1] == 'DRA':
-                        log.info('QueueExecutor - Running DRA scan.')
-                        self.other.scan.ctrl_axis = ScanAxis.DETECTOR
-
-                    # TODO: which detector
-                    self.other.UIE_mgw_start_qdsb.setValue(float(args[2]))
-                    self.other.UIE_mgw_stop_qdsb.setValue(float(args[3]))
-                    self.other.UIE_mgw_step_qdsb.setValue(float(args[4]))
-
-                    self.other.scan.done = False
-
-                    if self.other.scanRunning == False:
-                        log.error('QueueExecutor - Scan was stopped before it started.')
-                        log.debug('Setting scanRunning to True (again).')
-                        self.other.scanRunning = True
-
-                    self.other.scan.start()
-
-                    while not self.other.scan.done or self.other.scanRunning:
-                        log.debug('QueueExecutor - Waiting for scan to finish.')
-                        sleep(0.1)
-                else:
-                    log.error('QueueExecutor - Unknown Command: Unknown command argument: %s'%(args[1]))
-                    self.SIGNAL_error.emit('Unknown Command', 'Unknown command argument: %s'%(args[1]))
-                    self.SIGNAL_complete.emit()
-                    return
-
-            elif args[0] == 'MOVE':
-                if args[1] == 'MDA' or args[1] == 'SRA' or args[1] == 'SAA' or args[1] == 'STA' or args[1] == 'DRA':
-
-                    pos = float(args[2])
-
-                    try:
-                        if args[1] == 'MDA':
-                            log.info('QueueExecutor - Moving MDA axis.')
-                            self.other.motion_controllers.main_drive_axis.move_to(pos, True)
-                        elif args[1] == 'SRA':
-                            log.info('QueueExecutor - Moving SRA axis.')
-                            self.other.motion_controllers.sample_rotation_axis.move_to(pos, True)
-                        elif args[1] == 'STA':
-                            log.info('QueueExecutor - Moving STA axis.')
-                            self.other.motion_controllers.sample_translation_axis.move_to(pos, True)
-                        elif args[1] == 'DRA':
-                            log.info('QueueExecutor - Moving DRA axis.')
-                            self.other.motion_controllers.detector_rotation_axis.move_to(pos, True)
-                    except Exception as e:
-                        log.error('QueueExecutor - Exception: Move Failure - Axis failed to move: %s'%(e))
-                        self.SIGNAL_error.emit('Move Failure', 'Failure occurred while attempting to process the queue command:\n%s\nAxis failed to move: %s'%(cmd, e))
-                        self.SIGNAL_complete.emit()
-                        return
-
-                else:
-                    log.error('QueueExecutor - Unknown scan type: %s'%(args[1]))
-                    self.SIGNAL_error.emit('Unknown Command', 'Unknown command argument: %s'%(args[1]))
-                    self.SIGNAL_complete.emit()
-                    return
-
-            elif args[0] == 'SAVENEXT':
-                self.other.autosave_next_scan = True
-                self.other.autosave_next_dir = args[1]
-            elif args[0] == 'WAIT':
-                sleep(float(args[1]))
-            else:
-                log.error('QueueExecutor - Unknown command argument: %s'%(args[0]))
-                self.SIGNAL_error.emit('Unknown Command', 'Unknown command argument: %s'%(args[0]))
-                self.SIGNAL_complete.emit()
-                return
-
-            log.info('QueueExecutor - Finished command: %s'%(cmd))
-
-        log.info('QueueExecutor - Finished processing queue.')
-
-        pass
-
-class ScanType(Enum):
-    ROTATION = 0
-    TRANSLATION = 1
-    THETA2THETA = 2 
+    def cancel(self):
+        if self.claim:
+            self.worker.job.cancel()

@@ -29,132 +29,69 @@ from utilities import log
 # from _typeshed import ReadableBuffer
 
 safe_ports = {}
+_registry = Lock()
 
-# Likely unnecessary.
+
 def safe_close(port):
-    log.info('safe_close: Closing port:', port)
     port.close()
 
-# The overall idea here is to implement one mutex lock per port. A direct call to SafeSerial would create an arbitrary number of locks per port. Calling this function ensures that only have one lock per port by returning the SafeSerial object in charge of the port if we already have one, or creating a new one if we do not.
+
 def SafeSerial(port: str, baudrate: int, timeout: float = ...):
-    if port not in safe_ports.keys():
-        safe_ports[port] = _SafeSerial(port, baudrate, timeout)
-    return safe_ports[port]
+    with _registry:
+        if port not in safe_ports:
+            safe_ports[port] = _SafeSerial(port, baudrate, timeout)
+        return safe_ports[port]
+
 
 class _SafeSerial:
     READ_DELAY = 0.05
     READ_SIZE = 128
 
     def __init__(self, port: str, baudrate: int, timeout: float = ...):
-        print('Creating SafeSerial on port:', port)
-
-        retries = 0
-        while True:
+        self._port = port
+        self._m = Lock()
+        self._closed = False
+        for attempt in range(11):
             try:
                 self._s = serial.Serial(port=port, baudrate=baudrate, timeout=timeout)
                 break
-            except Exception as e:
-                log.warn('Failed to create SafeSerial on port ', port, 'because error:', e)
-                retries += 1         
-                time.sleep(0.25)
-                if retries > 10:
-                    log.error('Failed to create SafeSerial on port ', port, 'after 10 retries. Last error was:', e)
-                    return
-                continue
-
-        self._m = Lock()
-        # if self._s.is_open:
-        #     log.warn('Port is already open. Closing and reopening.')
-        #     self._s.close()
-        #     time.sleep(0.25)
-        # self._s.open()
-
-        log.debug('SafeSerial created on port:', port)
-
-    def __del__(self):
-        log.info('SafeSerial destructor called.')
-        self._m.acquire()
-        log.info('Destroying SafeSerial.')
-        self._s.close()
+            except (OSError, serial.SerialException) as error:
+                if attempt == 10:
+                    raise
+                log.warn("Failed to open", port, error)
+                time.sleep(.25)
 
     def close(self):
-        log.info('SafeSerial close called.')
-        self._m.acquire()
-        log.info('Closing SafeSerial.')
-        self._s.close()
+        with _registry, self._m:
+            if self._closed:
+                return
+            self._s.close()
+            self._closed = True
+            if safe_ports.get(self._port) is self:
+                del safe_ports[self._port]
 
-    # Mutex-protected.
-    # TODO: Delete this.
     def write(self, buf):
-        self._m.acquire() 
+        with self._m:
+            return self._write(buf)
 
-        buf = buf + b'\r\n'
-
-        log.info('SafeSerial Write:', buf)
-
-        retval = self._s.write(buf)
-        self._m.release()
-        return retval
-
-    # INTERNAL USE ONLY
-    # Mutex pre-acquired.
     def _write(self, buf):
-        buf = buf + b'\r\n'
+        return self._s.write(buf + b'\r\n')
 
-        log.info('SafeSerial Write:', buf)
-
-        retval = self._s.write(buf)
-        return retval
-
-    # Prefixed with a small delay.
     def read(self, size: int = READ_SIZE):
-        self._m.acquire() 
-        time.sleep(_SafeSerial.READ_DELAY)
-        retval = self._s.read(size)
-        log.info('Serial RX:', retval)
-        self._m.release()
+        with self._m:
+            return self._read(size)
 
-        log.info('SafeSerial Read:', retval)
-        return retval
+    def _read(self, size: int):
+        time.sleep(self.READ_DELAY)
+        return self._s.read(size)
 
-    # INTERNAL USE ONLY
-    # Mutex pre-acquired.
-    def _read(self, size: int = READ_SIZE):
-        time.sleep(_SafeSerial.READ_DELAY)
-        retval = self._s.read(size)
-        log.info('Serial RX:', retval)
-
-        log.info('SafeSerial Read:', retval)
-        return retval
-    
     def xfer(self, tx_buf, rx_buf_size: int = READ_SIZE, custom_delay: float = 0.1):
-        delay = _SafeSerial.READ_DELAY
-        if custom_delay > delay:
-            delay = custom_delay
-
-        self._m.acquire()
-
-        log.info('Serial xfer called with TX:', tx_buf)
-
-        for i, msg in enumerate(tx_buf):
-            # self._s.write(msg)
-            self._write(msg)
-            log.info(f'Serial xfer TX[{i}]: {msg}')
-
-            time.sleep(delay)
-    
-            # retval = self._s.read(rx_buf_size)
-            retval = self._read(rx_buf_size)
-            log.info('Serial xfer RX:', retval)
-
-            time.sleep(delay)
-
-        self._m.release()
-
-        return retval
-
-    def _lock_override(self):
-        self._m.acquire()
-
-    def _release_override(self):
-        self._m.release()
+        delay = max(self.READ_DELAY, custom_delay)
+        with self._m:
+            reply = None
+            for msg in tx_buf:
+                self._write(msg)
+                time.sleep(delay)
+                reply = self._read(rx_buf_size)
+                time.sleep(delay)
+            return reply
