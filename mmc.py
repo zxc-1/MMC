@@ -121,6 +121,8 @@ class MMC_Main(QMainWindow, ScanEvents):
 
     # Constructor
     def __init__(self, application, uiresource=None, *, recipe_root=None):
+        from utilities_qt.typography import configure
+        configure(application)
         super().__init__()
         self.application = application
         self.recipe_root = recipe_root or Path(appDir) / 'MMC-Station'

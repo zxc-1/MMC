@@ -3,6 +3,7 @@ from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
                              QPushButton, QSizePolicy, QSpinBox, QDoubleSpinBox)
+from utilities_qt.typography import font_rule
 
 
 STYLE = """
@@ -142,7 +143,7 @@ def fit(button, title):
 
 def device_manager(w):
     d=w.dmw
-    d.setStyleSheet(STYLE)
+    d.setStyleSheet(font_rule() + STYLE)
     d.label_3.setPixmap(glyph("wave","#09699a").pixmap(36,36))
     d.label_4.setObjectName("deviceTitle")
     d.label_4.setText("MMC   设备管理器")
@@ -201,7 +202,7 @@ def command_bar(w):
 
 
 def main_window(w):
-    w.setStyleSheet(STYLE)
+    w.setStyleSheet(font_rule() + STYLE)
     for item in (w.begin_scan_top,w.stop_scan_button,w.stop_scan_button_3,w.stop_scan_button_4):
         item.hide()
     w.verticalLayout_6.setContentsMargins(12,9,12,0)
