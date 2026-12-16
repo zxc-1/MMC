@@ -3,7 +3,7 @@ import hashlib
 
 from PyQt5 import QtGui, uic
 from PyQt5.QtCore import QTimer
-from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QMessageBox
+from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QMessageBox, QPushButton
 from utilities_qt.bootstrap import drivers as middleware
 from utilities.config import save_config_devman, load_config_devman
 from utilities import log, version
@@ -55,10 +55,26 @@ class DeviceRows:
 
 
 def refresh(host):
-    devices = (middleware.ports_finder.generate_virtual_ports(32)
-               if host.dmw.dum_checkbox.isChecked() else middleware.find_all_ports(False))
-    warning = "" if host.dmw.dum_checkbox.isChecked() else middleware.ports_finder.apt_error
+    offline = host.dmw.dum_checkbox.isChecked()
+    host.discovery_error = ""
+    warning = ""
+    try:
+        devices = (middleware.ports_finder.generate_virtual_ports(32)
+                   if offline else middleware.find_all_ports(False))
+        warning = "" if offline else middleware.ports_finder.apt_error
+    except (ImportError, OSError, RuntimeError) as error:
+        devices = []
+        host.discovery_error = f"串口查询失败 · {error}"
+        log.warn(host.discovery_error)
+    message = host.discovery_error or warning
     host.dmw.mtn_combo.setToolTip(warning)
+    host.dmw.label_2.setText(f"{message}\n已暂停自动刷新。处理后点击重试，也可使用模拟模式。"
+                           if message else host.device_hint)
+    host.discovery_retry.setVisible(bool(message))
+    if message or offline:
+        host.device_timer.stop()
+    elif not host.device_timer.isActive():
+        host.device_timer.start(10000)
     text = "".join(f"{item}\n" for item in devices)
     if host.dmw_list == "~DEVICE LIST~\n" + text:
         return
@@ -84,7 +100,17 @@ def setup(host, form, resource_dir, dummy):
     uic.loadUi(form, dialog)
     host.dmw = dialog
     dialog.setWindowTitle(f"{version.__long_name__} ({version.__version__}-{host.git_hash})")
+    device_manager(host)
     host.dmw_list = ""
+    host.dev_list = []
+    host.discovery_error = ""
+    host.device_hint = dialog.label_2.text()
+    dialog.label_2.setWordWrap(True)
+    host.discovery_retry = QPushButton("重试设备查询", dialog)
+    dialog.layout().addWidget(host.discovery_retry)
+    host.discovery_retry.clicked.connect(lambda: host.devman_list_devices())
+    host.device_timer = QTimer(host)
+    host.device_timer.timeout.connect(host.devman_list_devices)
     host.num_detectors = host.num_motion_controllers = 1
     bind(host, dialog)
     dialog.acc_button.clicked.connect(host.connect_devices)
@@ -105,12 +131,8 @@ def setup(host, form, resource_dir, dummy):
     host.profiles = Profiles(host)
     dialog.rejected.connect(host.device_manager_closed)
     dialog.installEventFilter(host)
-    device_manager(host)
     host.anim_dmw_load_spinner = QtGui.QMovie(resource_dir + "/res/131.gif")
     dialog.load_spinner.setMovie(host.anim_dmw_load_spinner)
-    host.device_timer = QTimer(host)
-    host.device_timer.timeout.connect(host.devman_list_devices)
-    host.device_timer.start(10000)
     dialog.show()
     if not log.logging_to_file():
         host.QMessageBoxCritical("Log File Error", "无法创建日志文件，请检查日志目录的写入权限。")

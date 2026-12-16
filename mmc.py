@@ -31,6 +31,11 @@ import sys
 if sys.stderr is not None:
     faulthandler.enable()
 
+if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == '--port-probe':
+    from utilities.port_probe import main as probe_ports
+    probe_ports(sys.argv[2])
+    raise SystemExit(0)
+
 from PyQt5 import QtCore
 from utilities import log
 from utilities import motion_controller_list as mcl
@@ -322,7 +327,9 @@ class MMC_Main(QMainWindow, ScanEvents):
         if connection is not None and not self.runtime.link.failed(connection):
             return
         self.dmw.dum_checkbox.setEnabled(True)
-        self.device_timer.start(10000)
+        if (not self.discovery_error and not mw.ports_finder.apt_error
+                and not self.dmw.dum_checkbox.isChecked()):
+            self.device_timer.start(10000)
         self._connect_devices_progress_anim(0)
         self.dmw.cancel_button.setEnabled(False)
         self.dmw.acc_button.setEnabled(True)

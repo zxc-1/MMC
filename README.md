@@ -43,6 +43,28 @@ Python.NET bridge under `app/runtime/pythonnet/runtime/Python.Runtime.dll` and v
 runtime manifest. Kinesis itself is installed separately. The simulator and serial devices
 can run without Kinesis.
 
+## Windows startup troubleshooting
+
+The Windows device manager queries serial ports and Kinesis in separate processes.
+A native driver failure is shown in the device manager with its exit code and pauses
+refresh. Available serial instruments and the explicit simulation mode remain usable.
+After correcting the driver installation, click **重试设备查询**. An unavailable KST
+cannot be selected or connected. Hardware initialization and measurement still use
+the selected driver and require the normal instrument acceptance checks.
+
+For the upstream startup issue, check `app/runtime/pythonnet/runtime/Python.Runtime.dll`:
+open Properties and use **Unblock** if Windows shows that option for the downloaded file.
+For KST hardware, install 64-bit Kinesis in `C:\Program Files\Thorlabs\Kinesis` and run
+it once before MMC. A missing Kinesis installation is reported explicitly; serial and
+simulation use do not require it. Use a writable extraction directory. The upstream
+README also suggests administrator mode for permissions problems; the portable build
+does not require elevation by default.
+
+The launcher enables fault reporting before application imports and writes
+`%LOCALAPPDATA%\MMC\startup.log`, including native probe tracebacks. The original
+[upstream troubleshooting](https://github.com/mitbailey/MMC#troubleshooting) documents
+startup symptoms; a `0xC0000005` code alone does not identify a specific DLL.
+
 ## Development and packaging
 
 Launch from the checkout with `python mmc.py` in a Python 3.12 environment with PyQt5,

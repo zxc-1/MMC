@@ -17,3 +17,17 @@
 4. 仅在 PR 合并后，使用合并提交重新组装并核验。交付布局为 `MMCS.zip` 中的 `MMCS/MMCS.exe` 和 `MMCS/app`。
 
 随附许可来自 [Python.NET 3.0.5](https://github.com/pythonnet/pythonnet/blob/v3.0.5/LICENSE) 和 [clr-loader 0.2.7](https://github.com/pythonnet/clr-loader/blob/v0.2.7/LICENSE)。cffi、pycparser 的许可随 wheel 保留。
+
+## 启动器与设备枚举修复（rc3）
+
+用现有 Zig 和 Pillow 构建启动器：
+
+`python tools/windows_launcher/build.py --zig /path/to/zig --icons res --output work/MMCS.exe`
+
+组装时传入它，确保启动器与对应 C 源文件一起进入便携包：
+
+`python -B tools/stage_windows.py BASE wheels MMCS --launcher work/MMCS.exe`
+
+启动器使用隐藏控制台的 `python.exe -u -X utf8 -X faulthandler -B mmc.py`。Windows 设备枚举通过独立 Python 进程完成；Kinesis 或 SetupAPI 原生异常不得终止 GUI。启动失败、超时和无效返回都须显式报告；失败后暂停刷新，可由用户重试。KST 连接阶段仍需正常的 Kinesis / Python.NET 运行环境。
+
+回归：`QT_QPA_PLATFORM=offscreen PYTHONPATH=.:tests python -B -m unittest test_native_discovery test_discovery_ui test_windows_stage test_entry test_startup`。原生 Windows 复测需包含 DLL 被锁定、Kinesis 不存在或损坏、正常串口、模拟扫描。Wine 故障注入证明了进程隔离的效果，但不能替代故障机器的具体 DLL 定位。

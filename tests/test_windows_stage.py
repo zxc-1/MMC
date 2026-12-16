@@ -81,12 +81,22 @@ class PortableRuntime(TestCase):
             key, version, _ = name.split('-', 2)
             self.metadata[key] = dict(version=version, sha256=checksum, license='licenses/GPL-3.0.txt')
 
-    def stage(self):
+    def stage(self, **options):
         (self.app / 'runtime-packages.json').write_text(json.dumps(self.metadata))
         (self.app / 'runtime.sha256').write_text(''.join(
             f'{build.digest(p)}  {p.relative_to(self.app).as_posix()}\n'
             for p in self.runtime.rglob('*') if p.is_file()))
-        build.stage(self.app.parent, self.wheels, self.out)
+        build.stage(self.app.parent, self.wheels, self.out, **options)
+
+    def test_rebuilt_launcher_and_matching_source_are_staged_together(self):
+        self.bridge()
+        launcher=self.root/'rebuilt.exe'
+        launcher.write_bytes(b'new launcher')
+        self.stage(launcher=launcher)
+        self.assertEqual((self.out/'MMCS.exe').read_bytes(),b'new launcher')
+        self.assertEqual((self.out/'app/launcher/main.c').read_bytes(),
+                         (build.ROOT/'tools/windows_launcher/main.c').read_bytes())
+        self.assertEqual((self.app.parent/'MMCS.exe').read_bytes(),b'launcher')
 
     def test_existing_bridge_is_reused_and_only_staged_bindings_change(self):
         self.bridge()

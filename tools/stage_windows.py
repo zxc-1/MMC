@@ -97,7 +97,7 @@ def add_bridge(app, wheels):
     return old_version
 
 
-def stage(base, wheels, destination):
+def stage(base, wheels, destination, *, launcher=None):
     """Only copy the runtime, launcher and current source, never a user's settings."""
     if destination.exists():
         raise FileExistsError(destination)
@@ -105,12 +105,13 @@ def stage(base, wheels, destination):
         bundle = Path(folder) / 'MMCS'
         app = bundle / 'app'
         app.mkdir(parents=True)
-        launcher = base / 'MMCS.exe'
-        if not launcher.is_file():
-            launcher = base / 'MMC.exe'
-        shutil.copy2(launcher, bundle / 'MMCS.exe')
+        binary = launcher or base / 'MMCS.exe'
+        if launcher is None and not binary.is_file():
+            binary = base / 'MMC.exe'
+        shutil.copy2(binary, bundle / 'MMCS.exe')
         for name in ('runtime', 'licenses', 'launcher'):
-            shutil.copytree(base / 'app' / name, app / name)
+            source = ROOT / 'tools/windows_launcher' if name == 'launcher' and launcher else base / 'app' / name
+            shutil.copytree(source, app / name)
         for name in ('runtime-packages.json', 'runtime.sha256', 'verify_runtime.py'):
             shutil.copy2(base / 'app' / name, app / name)
         previous = add_bridge(app, wheels)
@@ -138,5 +139,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('base', 'wheels', 'destination'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--launcher', type=Path, help='Rebuilt launcher from tools/windows_launcher')
     args = parser.parse_args()
-    stage(args.base, args.wheels, args.destination)
+    stage(args.base, args.wheels, args.destination, launcher=args.launcher)

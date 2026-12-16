@@ -22,13 +22,19 @@
 #
 #
 
-import serial.tools.list_ports
+import sys
+from utilities.port_probe import query
 from utilities import log
 
 apt_error = ""
 
 
 def find_com_ports():
+    return query("COM") if sys.platform == "win32" else _com_ports()
+
+
+def _com_ports():
+    import serial.tools.list_ports
     ports = serial.tools.list_ports.comports()
 
     dev_list = []
@@ -38,10 +44,19 @@ def find_com_ports():
 
 def find_serial_ports():
     """Ask the OS about ports without opening (or toggling lines on) any of them."""
+    return query("SERIAL") if sys.platform == "win32" else _serial_ports()
+
+
+def _serial_ports():
+    import serial.tools.list_ports
     return [port for port, _, _ in serial.tools.list_ports.comports()]
 
 
 def find_apt_ports():
+    return query("KST") if sys.platform == "win32" else _apt_ports()
+
+
+def _apt_ports():
     from drivers.tl_kst101 import ThorlabsKST101
     return [f"{serial} Thorlabs KST" for serial in ThorlabsKST101.list_devices()]
 
