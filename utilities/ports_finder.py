@@ -25,7 +25,6 @@
 import sys
 import glob
 import serial
-from drivers import tl_kst101 as tlkt
 import serial.tools.list_ports
 
 from time import perf_counter_ns
@@ -86,6 +85,7 @@ struct TLI_DeviceInfo
 };
 """
 def find_apt_ports():
+    from drivers import tl_kst101 as tlkt
     global APT_START, APT_DEVICELIST
     if APT_START is None:
         APT_START = perf_counter_ns()
@@ -111,11 +111,10 @@ def generate_virtual_ports(num):
         virt_dev_list.append('VIRTUAL_%d - For testing purposes.'%(i))
     return virt_dev_list
 
-def find_all_ports(virtualize):
-    try:
-        if generate_virtual_ports:
-            return find_com_ports() + find_apt_ports() + generate_virtual_ports(5)
-        else:
-            return find_com_ports() + find_apt_ports()
-    except Exception as e:
-        exit("Error finding ports: %s"%(e))
+def find_all_ports(virtualize, include_apt=False):
+    ports = find_com_ports()
+    if include_apt:
+        ports.extend(find_apt_ports())
+    if virtualize:
+        ports.extend(generate_virtual_ports(5))
+    return ports

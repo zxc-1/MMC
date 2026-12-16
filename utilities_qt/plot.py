@@ -1,0 +1,273 @@
+#
+# @file plot.py
+# @author Mit Bailey (mitbailey@outlook.com)
+# @brief The MMC GUI and program.
+# @version See Git tags for version information.
+# @date 2022.08.03
+#
+# @copyright Copyright (c) 2022
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+#
+
+from measurement.workspace import Readout
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
+
+# Sets up the navigation toolbar for the graph.
+from PyQt5.QtWidgets import QLabel, QSizePolicy
+from PyQt5.QtCore import Qt, QSize
+from matplotlib.ticker import MaxNLocator
+
+
+class NavigationToolbar(NavigationToolbar2QT):
+    toolitems = tuple(item for item in NavigationToolbar2QT.toolitems
+                      if item[0] in ("Home", "Back", "Forward", "Pan", "Zoom", "Save", "Subplots", "Customize"))
+
+
+class MplCanvas(FigureCanvasQTAgg):
+    """Single trace by default. Multi-series overlays are explicit comparisons."""
+
+    def __init__(self, parent=None, width=5, height=4, dpi=100, xlabel="Wavelength (nm)", ylabel="Signal (pA)"):
+        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": 1.5})
+        super().__init__(fig)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.setMinimumSize(235, 145)
+        self.axes = fig.add_subplot(111)
+        self.xlabel, self.ylabel = xlabel, ylabel
+        self.colors = ("#087b9e", "#ba5d12", "#6456bf", "#258655", "#b33d66")
+        self.lines = {}
+        self._points = []
+        self._empty = None
+        self.toolbar = NavigationToolbar(self, parent, coordinates=False)
+        self.toolbar.setIconSize(QSize(17,17))
+        self.toolbar.setMovable(False)
+        for action in self.toolbar.actions():
+            tip = {"Home":"还原视图", "Back":"后退", "Forward":"前进", "Pan":"平移",
+                   "Zoom":"框选缩放", "Save":"保存图片", "Subplots":"图表布局", "Customize":"曲线样式"}
+            if action.text() in tip:
+                action.setToolTip(tip[action.text()])
+        self.reset_axes()
+        from utilities_qt.spectrum import Spectrum
+        self.spectrum = Spectrum(self)
+
+    def reset_axes(self):
+        self.lines.clear()
+        self._points = []
+        ax = self.axes
+        ax.clear()
+        ax.set_axisbelow(True)
+        ax.grid(visible=True, color="#e4ebf2", linewidth=.8)
+        ax.tick_params(axis="both", length=0, pad=7, labelsize=9, colors="#52667d")
+        for key, spine in ax.spines.items():
+            spine.set_color("#d8e2ed")
+            spine.set_visible(key in ("left", "bottom"))
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=6))
+        ax.set_xlabel(self.xlabel, color="#405975", fontsize=9, labelpad=10)
+        ax.set_ylabel(self.ylabel, color="#405975", fontsize=9, labelpad=10)
+        ax.margins(x=.03, y=.12)
+        self.toolbar.update()
+        self.axes.set_axis_off()
+        if hasattr(self,"spectrum"):
+            self.spectrum.style()
+
+    @property
+    def pts(self):
+        return self._points
+
+    @pts.setter
+    def pts(self, points):
+        if (not points or list(self.lines) != ["live"] or self.axes.get_xlabel() != self.xlabel
+                or self.axes.get_ylabel() != self.ylabel):
+            self.reset_axes()
+        self._points = points
+        self.toolbar.setVisible(bool(points))
+        if self._empty:
+            self._empty.setVisible(not points)
+        if points:
+            self.axes.set_axis_on()
+            if "live" not in self.lines:
+                self.lines["live"], = self.axes.plot([], [], color=self.colors[0], linewidth=2)
+            line = self.lines["live"]
+            line.set_data(*zip(*points))
+            line.set_marker("o" if len(points)==1 else "")
+            self.axes.relim()
+            self.axes.autoscale()
+        self.spectrum.refresh()
+        self.draw_idle()
+
+    def update_plots(self, data):
+        data = [row for row in data if len(row[0])]
+        self.toolbar.setVisible(bool(data))
+        if self._empty:
+            self._empty.setVisible(not data)
+        if len(data) == 1:
+            xs, ys, title, key = data[0]
+            if (list(self.lines) == [key] and self.axes.get_xlabel() == self.xlabel
+                    and self.axes.get_ylabel() == self.ylabel and len(xs) == len(ys)):
+                line = self.lines[key]
+                line.set_data(xs, ys)
+                line.set_label(title)
+                line.set_marker("o" if len(xs) == 1 else "")
+                self.axes.relim()
+                self.axes.autoscale()
+                self.spectrum.refresh()
+                self.draw_idle()
+                return
+        self.reset_axes()
+        if data:
+            self.axes.set_axis_on()
+        for index, (xs, ys, title, key) in enumerate(data):
+            if len(xs) != len(ys):
+                raise ValueError("曲线的横纵坐标数量不一致")
+            self.lines[key], = self.axes.plot(xs, ys, label=title, linewidth=1.9,
+                marker="o" if len(xs)==1 else "", color=self.colors[index % len(self.colors)])
+        if len(data) > 1:
+            self.axes.legend(frameon=False, fontsize=8, ncol=min(3,len(data)))
+        self.spectrum.refresh()
+        self.draw_idle()
+
+
+class MeasurementPlot:
+    """The selected data table owns the graph until a Run or report takes it."""
+    def __init__(self, *, state, title, clear, layout, header, tabs, tables, units, busy):
+        self.state = state
+        self.title, self.clear_button = title, clear
+        self.plot_layout, self.header = layout, header
+        self.tables, self.units = tables, units
+        self.busy = busy
+        self.restore_run = None
+        self.changed = None
+        self.canvas = MplCanvas(tabs)
+        from PyQt5.QtWidgets import QVBoxLayout
+        self.empty_state = QLabel("等待扫描", self.canvas)
+        self.empty_state.setObjectName("emptyPlot")
+        self.empty_state.setAlignment(Qt.AlignCenter)
+        self.empty_state.setAttribute(Qt.WA_TransparentForMouseEvents)
+        QVBoxLayout(self.canvas).addWidget(self.empty_state)
+        self.canvas._empty = self.empty_state
+        self.readout = QLabel()
+        self.readout.setObjectName("plotReadout")
+        self.readout.setWordWrap(True)
+        self.readout.setTextFormat(Qt.PlainText)
+        header.addStretch()
+        header.addWidget(self.canvas.toolbar)
+        layout.addWidget(self.canvas, 1)
+        layout.addWidget(self.readout)
+        self.state.set_table(tabs.currentIndex())
+        tabs.currentChanged.connect(self.select_table)
+
+    @property
+    def reviewing(self):
+        return self.state.borrower is not None
+
+    @property
+    def run_mode(self):
+        return self.state.recipe
+
+    def select_table(self, index):
+        self.state.set_table(index)
+        self.restore()
+
+    def set_mode(self, run_mode):
+        self.state.set_recipe(run_mode)
+        self.clear_button.setVisible(not run_mode)
+        self.restore()
+
+    def borrow(self, owner, layout, tools, *, index=None):
+        if self.busy():
+            raise ValueError("请等待当前扫描或移动结束")
+        self.state.borrow(owner)
+        self._empty_text = self.empty_state.text()
+        if index is None:
+            layout.addWidget(self.canvas, 1)
+            tools.addWidget(self.canvas.toolbar)
+        else:
+            layout.insertWidget(index, self.canvas, 5)
+            tools.insertWidget(0, self.canvas.toolbar)
+        self.canvas.show()
+        self.canvas.toolbar.setEnabled(True)
+        self.canvas.toolbar.show()
+
+    def release(self, owner):
+        self.state.release(owner)
+        self.plot_layout.insertWidget(1, self.canvas, 1)
+        self.header.addWidget(self.canvas.toolbar)
+        self.canvas.show()
+        self.empty_state.setText(self._empty_text)
+        self.restore()
+
+    def restore(self):
+        if self.reviewing:
+            return
+        self.canvas.toolbar.setEnabled(True)
+        if self.run_mode:
+            self.canvas.xlabel, self.canvas.ylabel = "Wavelength (nm)", "Signal (pA)"
+            self.title.setText("采集曲线")
+            self.empty_state.setText("等待采集")
+            self.canvas.pts = []
+            self.readout.hide()
+            if self.restore_run:
+                self.restore_run()
+            return
+        index = self.state.table
+        if 0 <= index < len(self.tables):
+            self.tables[index].updatePlots(index-1)
+
+    def draw_table(self, detector, data, result):
+        if not self.state.can_plot(0 if result else detector+1):
+            return
+        if result:
+            title, unit = "计算结果", "Result"
+        else:
+            title = f"探测器 {detector+1}"
+            unit = self.units[detector]
+        self.title.setText(title + "  ·  信号曲线")
+        self.empty_state.setText("暂无计算结果" if result else
+                                 ("未选择记录" if self.tables[detector+1].rowCount() else "等待扫描"))
+        table = self.tables[0 if result else detector+1]
+        units = {table.store.metadata[key].get("x_unit", "nm") for _, _, _, key in data}
+        unit_x = next(iter(units)) if len(units) == 1 else ""
+        self.canvas.xlabel = {"nm": "Wavelength (nm)", "deg": "Angle (deg)", "mm": "Position (mm)",
+                              "index": "Sample index"}.get(unit_x,"Position")
+        self.readout.setVisible(bool(data))
+        self.clear_button.setVisible(bool(data))
+        self.clear_button.setEnabled(not self.busy())
+        self.canvas.ylabel = "Result" if result else f"Signal ({unit})"
+        self.canvas.update_plots(data)
+        if data and len(data[-1][0]):
+            xs,ys,name,_ = data[-1]
+            if name.startswith("Scan #"):
+                name = "扫描 " + name[6:]
+            label = name if len(data) == 1 else f"叠加 {len(data)} 条    ·    {name}"
+            self.state.readout = Readout(label, len(xs), ys[-1], unit)
+            self.readout.setText(f"{label}    ·    {len(xs)} 点    ·    {xs[-1]:g} {unit_x}    /    {ys[-1]:.7g} {unit}")
+        else:
+            self.state.readout = Readout()
+            self.readout.setText("选择记录查看曲线，勾选多条可叠加比较" if not result else "选择计算结果查看曲线")
+        if self.changed:
+            self.readout.hide()
+            self.clear_button.hide()
+            self.changed()
+
+    def clear_current(self):
+        index = self.state.table
+        if not self.state.can_plot(index) or self.busy() or index >= len(self.tables):
+            return
+        table = self.tables[index]
+        table.clearSelection()
+        table.focus_trace(None)
+        self.restore()

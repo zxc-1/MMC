@@ -22,7 +22,7 @@
 #
 #
 
-import threading
+from drivers.status_monitor import StatusMonitor
 from threading import Lock
 import serial
 import time
@@ -33,7 +33,7 @@ from utilities import log
 from drivers.mp_789a_4 import MP_789A_4
 from drivers.mp_789a_4 import MP_789A_4_DUMMY
 
-class MP_792:
+class MP_792(StatusMonitor):
     AXES = [b'A0', b'A8', b'A16', b'A24']
     WR_DLY = 0.05
 
@@ -82,53 +82,22 @@ class MP_792:
             raise RuntimeError('Port not valid. Is another program using the port?')
 
         self.s = safe_serial.SafeSerial(port, 9600, timeout=0.5)
-        rx = self.s.xfer([b' '], custom_delay=MP_792.WR_DLY)
-        # self.s.write(b' \r')
-        # time.sleep(MP_792.WR_DLY)
-        # rx = self.s.read(128)#.decode('utf-8').rstrip()   
-        log.debug(rx)
+        try:
+            self._handshake(MP_792.WR_DLY)
+            self._detect_axes()
+            self._start_monitor()
+        except Exception:
+            self.close()
+            raise
 
-        if rx is None or rx == b'':
-            raise RuntimeError('Response timed out.')
-        elif rx == b' v2.55\r\n#\r\n':
-            log.info('McPherson model 792 Scan Controller found.')
-        elif rx == b' #\r\n':
-            log.info('McPherson model 792 Multi-Axis already initialized.')
-        else:
-            raise RuntimeError('Invalid response.')
-
-        # TODO: (This is new) Spawn the t_movement_status thread. This thread will update the current movement status in line with what the device can handle. This is a break-away from the previous paradigm where only when asked would we check. This didnt make much sense.
-        # Starting movement watchdog.
-        self.movement_status_tid = threading.Thread(target=self.movement_status_thread)
-        self.movement_status_tid.start()
-
-        log.info('Checking axes...')
-        for i in [2, 0, 3, 1]:
-            log.debug('WR:', MP_792.AXES[i] + b'\r')
-            alivestat = self.s.xfer([MP_792.AXES[i], b']'], custom_delay=MP_792.WR_DLY)
-            alivestat = alivestat.decode('utf-8')
-            # self.s.write(MP_792.AXES[i] + b'\r')
-            # time.sleep(MP_792.WR_DLY)
-            # log.debug('RD:', self.s.read(128))
-            # time.sleep(MP_792.WR_DLY)
-
-            # log.debug('WR:', b']\r')
-            # self.s.write(b']\r')
-            # time.sleep(MP_792.WR_DLY)
-            # alivestat = self.s.read(128).decode('utf-8')
-            log.debug('RD:', alivestat)
-            time.sleep(MP_792.WR_DLY)
-
-            if '192' in alivestat:
-                log.info('Axis %d is dead.'%(i))
-                self.axis_alive[i] = False
-            else:
-                log.info('Axis %d is alive.'%(i))
-                self.axis_alive[i] = True
-                
-                # self.home(i)
-
-        log.info('McPherson 792 initialization complete.')
+    def _detect_axes(self):
+        for index in (2, 0, 3, 1):
+            status = self.s.xfer([self.AXES[index], b']'], custom_delay=self.WR_DLY)
+            if not status:
+                raise TimeoutError(f"No response from MP 792 axis {index}")
+            self.axis_alive[index] = b'192' not in status
+        if not any(self.axis_alive):
+            raise RuntimeError("No active axes on MP 792")
 
     def movement_status_thread(self):
         # This thread runs in the background.
@@ -139,8 +108,7 @@ class MP_792:
 
         any_alive = False
 
-        while True:
-            time.sleep(0.25)
+        while not self._shutdown.wait(0.25):
 
             alive_axes_indices = [i for i, v in enumerate(self.axis_alive) if v]
 
@@ -365,7 +333,7 @@ class MP_792:
         log.debug('792 _status:', status)
         time.sleep(MP_792.WR_DLY)
 
-        if ('0' in status) and ('+' not in status and '-' not in status):
+        if MP_789A_4.status_idle(status):
             self._is_moving_l[axis] = False
             log.debug("Returning from _is_moving")
             log.info('792 Axis %d IS NOT moving because status1: %s'%(axis, status))
@@ -380,11 +348,21 @@ class MP_792:
         return self._is_homing[axis]
 
     # Moves to a position, in steps, based on the software's understanding of where it last was.
+    @classmethod
+    def select_command(cls, index):
+        if type(index) is not int or not 0 <= index < len(cls.AXES):
+            raise ValueError("invalid MP 792 axis")
+        return cls.AXES[index]
+
+    @classmethod
+    def move_checked(cls, link, key, delta, settings):
+        cls.select_command(settings["axis"])
+        MP_789A_4.move_checked(link, key, delta, settings)
+
     def move_to(self, position: int, axis: int, backlash: int):
         # If anything is moving or homing, prevent a move.
         if any(self._is_homing) or any(self._is_moving_l) or any(self._backlash_lock_l):
-            log.warn(f'Device is busy: an axis is already homing ({self._is_homing}) or moving ({self._is_moving_l}) or locked for backlash ({self._backlash_lock_l}).')
-            return
+            raise RuntimeError('MP 792 busy')
         
         self._enact_speed_factor(self._move_speed_mult_l[axis], axis)
         
@@ -423,8 +401,7 @@ class MP_792:
 
     def move_relative(self, steps: int, axis: int, backlash_bypass: bool = False):
         if any(self._is_homing) or any(self._is_moving_l) or (any(self._backlash_lock_l) and not backlash_bypass):
-            log.warn(f'Device is busy: another axis is already homing ({self._is_homing}) or moving ({self._is_moving_l}) or locked for backlash ({self._backlash_lock_l}).')
-            return False
+            raise RuntimeError('MP 792 busy')
 
         self._enact_speed_factor(self._move_speed_mult_l[axis], axis)
 
@@ -435,18 +412,19 @@ class MP_792:
         if steps > 0:
             log.info('Moving...')
             log.debug(b'+%d\r'%(steps))
-            self.s.xfer([self.set_axis_cmd(axis), b'+%d'%(steps)], custom_delay=MP_792.WR_DLY)
+            self.s.xfer([self.set_axis_cmd(axis), MP_789A_4.relative_command(steps)], custom_delay=MP_792.WR_DLY)
             
             time.sleep(MP_792.WR_DLY)
         elif steps < 0:
             log.info('Moving...')
             log.debug(b'-%d\r'%(steps * -1))
-            self.s.xfer([self.set_axis_cmd(axis), b'-%d'%(steps * -1)], custom_delay=MP_792.WR_DLY)
+            self.s.xfer([self.set_axis_cmd(axis), MP_789A_4.relative_command(steps)], custom_delay=MP_792.WR_DLY)
             
             time.sleep(MP_792.WR_DLY)
         else:
             log.info('Not moving (0 steps).')
-        self._position[axis] += steps
+            self._is_moving_l[axis] = False
+            return
 
         # Blocks until the move is complete (this may not even be necessary..?).
         while True:
@@ -457,6 +435,10 @@ class MP_792:
                 break
         log.debug('FINISHED BLOCKING because moving is', self._is_moving_l)
         time.sleep(MP_792.WR_DLY)
+
+        if self.stop_queued_l[axis]:
+            raise InterruptedError('MP 792 stopped')
+        self._position[axis] += steps
 
     def set_home_speed_mult(self, speed, axis: int):
         log.debug(f'Setting home speed multiplier for axis {axis} to {speed}.')

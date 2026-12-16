@@ -1,0 +1,26 @@
+# 虚构的模拟导入示例，仅供软件测试。
+Demo 2 inch _24° 20240123
+
+Scan101 0° 180° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 入射光
+Scan104 24° 48° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 反射光
+Scan107 24° 66° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 背景光
+
+Scan102 0° 180° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 入射光
+Scan105 24° 48° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 反射光
+Scan108 24° 66° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 背景光
+
+Scan103 0° 180° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 入射光
+Scan106 24° 48° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 反射光
+Scan109 24° 66° P态（90°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 背景光
+
+Scan201 0° 180° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 入射光
+Scan204 24° 48° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 反射光
+Scan207 24° 66° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 140-160 nm 背景光
+
+Scan202 0° 180° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 入射光
+Scan205 24° 48° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 反射光
+Scan208 24° 66° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 240-260 nm 背景光
+
+Scan203 0° 180° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 入射光
+Scan206 24° 48° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 反射光
+Scan209 24° 66° S态（0°） Entrance slit 0.4 mm Exit slit 0.6 mm 320-340 nm 背景光

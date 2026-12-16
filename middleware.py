@@ -53,18 +53,14 @@ from time import sleep
 from utilities import safe_serial
 import threading
 
-import matplotlib
-matplotlib.use('Qt5Agg')
+import math
 # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
 # from matplotlib.figure import Figure
 
 # Custom Imports
-from drivers import tl_kst101 as tlkt
 from drivers import ki_picoammeter as ki_pico
 from drivers import mp_789a_4 as mp789
 from drivers import mp_792 as mp792
-from drivers import sr_810 as sr810
-from drivers import sr_860 as sr860
 
 from utilities import ports_finder
 
@@ -122,8 +118,6 @@ class DevFinder:
             return '(MP 789A-4 or MP 792)'
         else:
             # Check if a Keithley 6485 is on this comport.
-            s.write(b'*RST')
-            sleep(0.5)
             s.write(b'*IDN?')
             sleep(0.5)
             raw = s.read(128)
@@ -161,6 +155,12 @@ def new_motion_controller(dummy: bool, dev_model: str, man_port: str = None):
     return devs
 
 class MotionController:
+    @staticmethod
+    def move_checked(link, key, target, delta):
+        driver = mp789.MP_789A_4 if key == 'wave' else mp792.MP_792
+        driver.move_checked(link, key, delta, link.profile["axes"][key])
+        link.pos[key] = target
+
     """Provides a layer of abstraction for communication with motion controller drivers.
     """
     SupportedDevices = ['TL KST101/201', 'MP 789A-4', 'MP 792']
@@ -203,6 +203,7 @@ class MotionController:
 
         # Initializes our motor_ctrl stuff depending on what hardware we're using.
         if self._model == MotionController.SupportedDevices[0]:
+            from drivers import tl_kst101 as tlkt
             if dummy:
                 serials = tlkt.KSTDummy.list_devices()
                 self._motor_ctrl = tlkt.KSTDummy(serials[0])
@@ -533,12 +534,14 @@ class Detector:
                 else:
                     self.pa = ki_pico.KI_Picoammeter(3)
         elif self.model == Detector.SupportedDevices[1]:
+            from drivers import sr_810 as sr810
             if dummy:
                 self.pa = sr810.SR810_DUMMY()
                 self._is_dummy = True
             else:
                 self.pa = sr810.SR810()
         elif self.model == Detector.SupportedDevices[2]:
+            from drivers import sr_860 as sr860
             if dummy:
                 self.pa = sr860.SR860_DUMMY()
                 self._is_dummy = True
@@ -552,20 +555,24 @@ class Detector:
     # TODO: Need a pinger to keep the ComPort open... here or in the drivers? Probably drivers.
 
     # Only function used in mmc.py (.pa.detect())
-    def detect(self):
-        time.sleep(self.detect_delay)
-        
-        mes = 0.0
-        if self.per_detection_averages == 1:
-            log.debug('Sampling (1/1).')
-            mes = self.pa.detect()
-        else:        
-            for i in range(self.per_detection_averages):
-                log.debug(f'Sampling ({i + 1}/{self.per_detection_averages}).')
-                mes += self.pa.detect()
-            mes /= self.per_detection_averages
+    @classmethod
+    def from_ki_transport(cls, exchange):
+        det = cls.__new__(cls)
+        det.model = cls.SupportedDevices[0]
+        det.pa = ki_pico.KI_Picoammeter.from_transport(exchange)
+        det._is_dummy = False
+        det.per_detection_averages = 1
+        det.detect_delay = 0
+        det.data = []
+        return det
 
-        return mes
+    def detect(self):
+        if self.detect_delay:
+            time.sleep(self.detect_delay)
+        count = self.per_detection_averages
+        if not isinstance(count, int) or count <= 0:
+            raise ValueError('Invalid sample count')
+        return math.fsum(self.pa.detect() for _ in range(count)) / count
 
     def is_dummy(self):
         return self._is_dummy

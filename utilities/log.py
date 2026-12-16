@@ -26,7 +26,7 @@ from utilities import version
 import time
 import os
 import inspect
-from termcolor import colored
+__logfile = None
 import datetime
 
 LOG_LEVEL_TERMINAL = 0
@@ -195,20 +195,9 @@ def _out(_l, _m, _ll, _t = False):
 
     out = out.lstrip()
     out = ''.join(out.split(_l))
-    if _l == '[DEBUG]':
-        col = colored(_l, 'blue')
-    elif _l == '[TRACE]':
-        col = colored(_l, 'grey', attrs=['bold', 'blink'])
-    elif _l == '[INFO ]':
-        col = colored(_l, 'green')
-    elif _l == '[WARN ]':
-        col = colored(_l, 'yellow')
-    elif _l == '[ERROR]':
-        col = colored(_l, 'red')
-
     if LOG_LEVEL_TERMINAL <= _ll:
         print(ts + ' ', end='')
-        print(col, end='')
+        print(_l, end='')
         # print(out, end='\n')
         print(out, end='')
 

@@ -3895,43 +3895,20 @@
               <number>0</number>
              </property>
              <item>
-              <widget class="QTabWidget" name="graph_tabs">
-               <property name="font">
-                <font>
-                 <pointsize>14</pointsize>
-                </font>
-               </property>
-               <property name="currentIndex">
-                <number>1</number>
-               </property>
-               <widget class="QWidget" name="tab_3">
-                <attribute name="title">
-                 <string>Result</string>
-                </attribute>
-                <layout class="QVBoxLayout" name="verticalLayout_25">
-                 <item>
-                  <widget class="QGraphicsView" name="data_graph_result">
-                   <property name="cursor" stdset="0">
-                    <cursorShape>CrossCursor</cursorShape>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
-               </widget>
-               <widget class="QWidget" name="tab_4">
-                <attribute name="title">
-                 <string>Detector 1</string>
-                </attribute>
-                <layout class="QVBoxLayout" name="verticalLayout_26">
-                 <item>
-                  <widget class="QGraphicsView" name="data_graph_3">
-                   <property name="cursor" stdset="0">
-                    <cursorShape>CrossCursor</cursorShape>
-                   </property>
-                  </widget>
-                 </item>
-                </layout>
-               </widget>
+              <widget class="QWidget" name="data_graph_result">
+               <layout class="QVBoxLayout" name="plotLayout">
+                <item>
+                 <layout class="QHBoxLayout" name="plotHeader">
+                  <item>
+                   <widget class="QLabel" name="plotTitle">
+                    <property name="text">
+                     <string>信号曲线</string>
+                    </property>
+                   </widget>
+                  </item>
+                 </layout>
+                </item>
+               </layout>
               </widget>
              </item>
              <item>

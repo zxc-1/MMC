@@ -1,0 +1,33 @@
+{
+  "machine": "",
+  "enabled": false,
+  "calibration_id": "",
+  "verified_by": "",
+  "valid_until": "",
+  "position_source": "verified_open_loop",
+  "checks": {
+    "ports": false,
+    "initial_reference": false,
+    "wavelength": false,
+    "axis_direction": false,
+    "paths": false,
+    "return_motion": false,
+    "stop": false,
+    "timing": false,
+    "meter": false
+  },
+  "ports": {"main": "", "rotation": "", "meter": ""},
+  "meter_serial": "",
+  "sign": null,
+  "initial": {"wave": 0, "sample": 0, "detector": 180},
+  "axes": {
+    "wave": {"axis": null, "minimum": null, "maximum": null, "steps": null, "offset": null, "velocity": null, "max_move": null, "backlash": null, "timeout": null},
+    "sample": {"axis": null, "minimum": null, "maximum": null, "steps": null, "offset": null, "velocity": null, "max_move": null, "backlash": null, "timeout": null},
+    "detector": {"axis": null, "minimum": null, "maximum": null, "steps": null, "offset": null, "velocity": null, "max_move": null, "backlash": null, "timeout": null}
+  },
+  "order": [],
+  "parallel_axes": false,
+  "positions": [
+    {"angle": null, "Z": [null, null], "F": [null, null], "B": [null, null]}
+  ]
+}

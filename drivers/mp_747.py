@@ -624,12 +624,3 @@ def Initialize_747(s):
     msg = s.read(128)
 
     s.write(EOT)
-
-if __name__ == "__main__":
-    comport = input('Port:')
-    log.register()
-    
-    # s = Initialize_Serial(comport)
-    # Initialize_747(s)
-
-    mp747 = MP_747(comport)

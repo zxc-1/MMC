@@ -431,37 +431,3 @@ class KSTDummy(StageDevice):
 
 
 # %%
-
-if __name__ == '__main__':
-    from pprint import pprint
-
-    serials = ThorlabsKST101.list_devices()
-    print('Serial number(s): ', end='')
-
-    print("INITIALIZING DEVICE")
-    with ThorlabsKST101(serials[0]) as motor_ctrl:
-        sleep(1)
-
-        print('Current position: ' + str(motor_ctrl.get_position()))
-        sleep(1)
-
-        motor_ctrl.home()
-        print(motor_ctrl.set_stage('ZST25'))
-        print("ATTEMPTING TO MOVE")
-
-        # MM_TO_NM = 10e6
-        # STEPS_PER_VALUE = 2184532 # Based on motor/stage...
-        STEPS_PER_VALUE = 2184560.64  # 7471104
-
-        # DESIRED_POSITION_NM = 0
-
-        DESIRED_POSITION_MM = 5
-
-        DESIRED_POSITION_IDX = int(DESIRED_POSITION_MM * STEPS_PER_VALUE)
-        retval = motor_ctrl.move_to(DESIRED_POSITION_IDX)
-
-        print('Final position: ' + str(motor_ctrl.get_position()))
-        retval = motor_ctrl.move_relative(
-            DESIRED_POSITION_IDX * 2)  # another 10 mm
-
-# %%
