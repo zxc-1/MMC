@@ -3,7 +3,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QPainter, QPixmap
+from utilities_qt.appearance import action_icon
 from PyQt5.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout,
                              QHBoxLayout, QLabel, QPushButton, QScrollArea,
                              QSizePolicy, QVBoxLayout, QWidget)
@@ -21,41 +21,9 @@ DEVICES = (
 
 
 def _instrument(key):
-    image = QPixmap(120, 78)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.scale(2, 2)
-    painter.setPen(QColor("#93aacc"))
-    painter.setBrush(QColor("#dfebf8"))
-    painter.drawRoundedRect(4, 6, 52, 26, 3, 3)
-    painter.setBrush(QColor("#f7faff"))
-    painter.drawRoundedRect(2, 11, 56, 21, 3, 3)
-    painter.setPen(Qt.NoPen)
-    for left in (7, 45):
-        painter.fillRect(left, 32, 8, 2, QColor("#6d86a3"))
-    if key == "rotation":
-        for x in (9, 25, 41):
-            painter.fillRect(x, 16, 10, 9, QColor("#274463"))
-            painter.fillRect(x+2, 18, 6, 3, QColor("#80cfed"))
-            painter.fillRect(x+2, 27, 6, 1, QColor("#8296b0"))
-    else:
-        painter.fillRect(8, 16, 28, 10, QColor("#193854"))
-        for x in (11, 16, 21, 26, 31):
-            painter.fillRect(x, 18, 3, 6, QColor("#7adcdf"))
-            painter.fillRect(x+1, 19, 1, 4, QColor("#193854"))
-        painter.setBrush(QColor("#6788a3"))
-        if key == "main":
-            painter.drawEllipse(41, 16, 10, 10)
-            painter.fillRect(46, 17, 1, 4, QColor("#f4f9ff"))
-        else:
-            for x in (39, 44, 49):
-                for y in (16, 21, 26):
-                    painter.drawEllipse(x, y, 3, 3)
-    painter.end()
-    image.setDevicePixelRatio(2)
+    from utilities_qt.appearance import artwork
     icon = QLabel()
-    icon.setPixmap(image)
+    icon.setPixmap(artwork("instrument-" + key))
     return icon
 
 
@@ -92,23 +60,23 @@ class DevicePage(QWidget):
         self.indicators = {}
         self.setStyleSheet("""
             QFrame#panel { background:white; border:1px solid #d8e1ef; border-radius:7px; }
-            QTabBar::tab { background:white; color:#536786; padding:12px 14px; border-bottom:2px solid #e6ebf4; }
-            QTabBar::tab:selected { color:#2063ec; border-bottom:2px solid #2063ec; font-weight:600; }
+            QTabBar::tab {background:white; color:#536786; border-bottom:3px solid transparent;}
+            QTabBar::tab:selected { color:#2063ec; border-bottom:3px solid #1d62ed; font-weight:475; }
             QFrame#machineRow { background:#f2f7ff; border-radius:6px; }
             QFrame#machineRow QLabel { color:#215ed0; font-weight:600; }
             QFrame#deviceRow { background:white; border-bottom:1px solid #e3ebf6; }
-            QFrame#deviceFooter { background:#f8fafd; border-top:1px solid #e0e8f3; }
+            QFrame#deviceFooter { background:#fafbfe; border-top:1px solid #e0e8f3; }
             QFrame#portsGrid { border:1px solid #dde6f2; border-radius:6px; }
-            QFrame#portsHead { background:#f4f7fc; }
-            QLabel#deviceCaption { font-size:13px; color:#56708e; }
-            QLabel#deviceStrong { font-size:14px; font-weight:600; color:#142b49; }
+            QFrame#portsHead { background:#f6f8fb; }
+            QLabel#deviceCaption {font-size:14px; color:#50627a;}
+            QLabel#deviceStrong { font-size:16px; font-weight:600; color:#142b49; }
             QLabel#deviceBadge { background:#edf4ff; color:#1c5fd7; padding:4px 7px; border-radius:4px; }
             QPushButton#deviceLink { color:#185eef; background:transparent; border:none; padding:3px 0; }
             QPushButton#deviceLink:hover { color:#123f9e; }
             QComboBox, QLineEdit { min-height:32px; }
             QPushButton { min-height:28px; }
             QComboBox QLineEdit {border:none; padding:0; min-height:0;}
-            QTabBar::tab {padding:18px 15px;}
+            QTabBar::tab {padding:18px 0;}
             QScrollArea#deviceForm { border:0; background:white; }
         """)
         layout = QHBoxLayout(self)
@@ -126,21 +94,27 @@ class DevicePage(QWidget):
         self.body.setSpacing(0)
         self.badge = label("", "deviceBadge")
         title = label("机台与校准档案", "heading")
-        title.setStyleSheet("font-size:20px; font-weight:600;")
+        title.setStyleSheet("font-size:22px; font-weight:600;")
         self.system_ports = _button("查看系统串口", self.list_ports)
+        self.badge.setFixedHeight(22)
         header = bar(title, self.badge, None, self.system_ports)
-        header.setContentsMargins(22, 20, 22, 18)
+        header.setContentsMargins(24, 19, 24, 19)
         self.body.addLayout(header)
         self.footer = _frame("deviceFooter")
         self.footer_row = QHBoxLayout(self.footer)
-        self.footer_row.setContentsMargins(22, 18, 22, 18)
+        self.footer_row.setContentsMargins(24, 20, 24, 20)
         self.save_button = _button("另存档案", self.save_profile)
         self.apply_button = _button("核验并载入", self.verify, "primary")
-        from utilities_qt.appearance import glyph
-        self.save_button.setIcon(glyph("save", "#304e75"))
-        self.apply_button.setIcon(glyph("check"))
-        self.system_ports.setIcon(glyph("ports", "#304e75"))
-        self.load_button.setIcon(glyph("folder", "#185eef"))
+        action_icon(self.save_button, "save")
+        action_icon(self.apply_button, "verify", "#ffffff")
+        action_icon(self.system_ports, "ports")
+        self.system_ports.setMinimumWidth(140)
+        action_icon(self.load_button, "folder", "#1d62ed")
+        self.footer_row.setSpacing(12)
+        self.save_button.setMinimumWidth(112)
+        self.apply_button.setMinimumWidth(126)
+        from utilities_qt.workbench import icon_label
+        self.footer_row.addWidget(icon_label("shield", "#38506c", 18))
         self.footer_row.addWidget(self.save_button)
         self.footer_row.addWidget(self.apply_button)
         from utilities_qt.wavelength import WavelengthPanel
@@ -158,36 +132,55 @@ class DevicePage(QWidget):
         layout = QVBoxLayout(summary)
         layout.setContentsMargins(22, 18, 22, 12)
         layout.setSpacing(12)
-        layout.addLayout(bar(label("设备管理", "heading"), None, _button("切换机台", self.switch)))
+        from utilities_qt.workbench import icon_label
+        switch = _button("切换机台", self.switch)
+        action_icon(switch, "switch")
+        switch.setStyleSheet("min-height:22px;")
+        layout.addLayout(bar(label("设备管理", "heading"), None, switch))
+        layout.addSpacing(15)
         header = _frame("machineRow")
         row = QHBoxLayout(header)
-        row.setContentsMargins(14, 18, 14, 18)
+        header.setFixedHeight(56)
+        row.setContentsMargins(16, 0, 16, 0)
+        row.addWidget(icon_label("monitor", "#1d62ed", 22))
         self.machine = _value()
         self.mode = label()
+        self.mode.setStyleSheet("font-size:13px; color:#1d62ed; background:#edf4ff; padding:2px 6px;")
+        self.mode.setFixedHeight(22)
         row.addWidget(self.machine, 1)
         row.addWidget(self.mode)
         layout.addWidget(header)
         self.wave_status = label("待校准", "deviceCaption")
         self.calibrate_button = _button("波长校准", lambda: self.wave.start(), "primary")
+        self.ready_icons = {}
+        instruments = QVBoxLayout()
+        instruments.setSpacing(0)
+        layout.addSpacing(4)
+        layout.addLayout(instruments)
         for key, title, model, _ in DEVICES:
             item = _frame("deviceRow")
             row = QHBoxLayout(item)
-            row.setContentsMargins(0, 25, 0, 25)
-            row.setSpacing(13)
+            item.setFixedHeight(104)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(16)
             row.addWidget(_instrument(key))
             text = QVBoxLayout()
-            text.setSpacing(5)
+            text.setSpacing(8)
+            text.setAlignment(Qt.AlignVCenter)
             text.addWidget(label(title, "deviceStrong"))
             text.addWidget(label(model, "deviceCaption"))
             row.addLayout(text, 1)
             self.indicators[key] = label()
-            row.addWidget(self.indicators[key])
-            layout.addWidget(item)
+            ready = self.ready_icons[key] = icon_label("check", "#008970")
+            row.addLayout(bar(ready, self.indicators[key]))
+            instruments.addWidget(item)
+        layout.addSpacing(10)
         self.load_button = _button("载入档案", self.load_profile, "deviceLink")
         layout.addLayout(bar(label("当前档案", "heading"), None, self.load_button))
+        layout.addSpacing(8)
         info = QGridLayout()
-        info.setHorizontalSpacing(18)
-        info.setVerticalSpacing(10)
+        info.setHorizontalSpacing(28)
+        info.setVerticalSpacing(12)
         self.filename, self.calibration, self.purpose = _value(), _value(), _value()
         for i, (caption, value) in enumerate((("档案名称", self.filename), ("校准编号", self.calibration),
                                               ("档案用途", self.purpose))):
@@ -202,7 +195,8 @@ class DevicePage(QWidget):
         bottom = _frame("deviceFooter")
         line = QHBoxLayout(bottom)
         line.setContentsMargins(20, 14, 20, 14)
-        bottom.setMinimumHeight(75)
+        bottom.setMinimumHeight(56)
+        line.addWidget(icon_label("info", "#38506c", 18))
         self.note = label("", "deviceCaption")
         self.note.setWordWrap(True)
         line.addWidget(self.note)
@@ -235,7 +229,7 @@ class DevicePage(QWidget):
         old.deleteLater()
         editor.tabs.setCurrentIndex(0)
         self.body.insertWidget(1, editor.tabs, 1)
-        self.footer_row.insertWidget(0, editor.error, 1)
+        self.footer_row.insertWidget(1, editor.error, 1)
         editor.error.setText("现场使用前需完成档案核验")
         if not profile:
             for field in editor.fields.values():
@@ -265,19 +259,20 @@ class DevicePage(QWidget):
     def _fit_ports(self):
         compact = self.height() < 755
         self.port_form.setContentsMargins(24, 8 if compact else 24, 24, 8 if compact else 14)
-        self.port_form.setSpacing(8 if compact else 20)
+        self.port_form.setSpacing(8 if compact else 18)
         for row in self.port_rows:
-            pad = 5 if compact else 11
-            row.setContentsMargins(14, pad, 14, pad)
+            pad = 5 if compact else 12
+            row.setContentsMargins(17, pad, 17, pad)
 
     def _ports_form(self):
         page = QWidget()
         box = QVBoxLayout(page)
         self.port_form = box
         self.port_rows = []
+        self.disconnected = {}
         box.addWidget(label("基本信息", "heading"))
         form = QGridLayout()
-        form.setHorizontalSpacing(16)
+        form.setHorizontalSpacing(20)
         form.setVerticalSpacing(7)
         for i, (key, title, hint) in enumerate((
                 ("machine", "机台编号", "待填写"), ("calibration_id", "校准编号", "待填写"),
@@ -300,11 +295,18 @@ class DevicePage(QWidget):
             row = _frame("portsHead" if header else "deviceRow")
             line = QHBoxLayout(row)
             if header:
-                line.setContentsMargins(14, 9, 14, 9)
+                line.setContentsMargins(17, 9, 17, 9)
             else:
                 self.port_rows.append(line)
-            for control, stretch in zip(fields, (20, 16, 24, 18, 14)):
-                line.addWidget(control, stretch)
+            line.setSpacing(0)
+            for col, (control, stretch) in enumerate(zip(fields, (232,207,258,178,101))):
+                if col == 3:
+                    field = QHBoxLayout()
+                    field.setContentsMargins(0,0,42,0)
+                    field.addWidget(control)
+                    line.addLayout(field, stretch)
+                else:
+                    line.addWidget(control, stretch)
             rows.addWidget(row)
         add_row([label(title, "deviceCaption") for title in ("设备", "型号", "用途", "串口", "硬件状态")], True)
         for key, title, model, role in DEVICES:
@@ -320,10 +322,18 @@ class DevicePage(QWidget):
             port.setInsertPolicy(QComboBox.NoInsert)
             self.ports[key] = port
             self.hardware[key] = label("", "deviceCaption")
-            add_row((label(title), label(model), label(role), port, self.hardware[key]))
+            from utilities_qt.workbench import icon_label
+            indicator = self.disconnected[key] = icon_label("disconnect", "#71839c")
+            status = QWidget()
+            status_line = bar(indicator, self.hardware[key])
+            status_line.setContentsMargins(0,0,0,0)
+            status_line.setSpacing(6)
+            status_line.setStretch(1,1)
+            status.setLayout(status_line)
+            add_row((label(title), label(model), label(role), port, status))
         box.addWidget(grid)
         options = QGridLayout()
-        options.setHorizontalSpacing(16)
+        options.setHorizontalSpacing(20)
         options.setVerticalSpacing(8)
         serial = self.editor.fields["meter_serial"]
         serial.setPlaceholderText("输入仪表序列号")
@@ -338,7 +348,7 @@ class DevicePage(QWidget):
                                           ("定位顺序", self.editor.order))):
             options.addWidget(label(title, "deviceCaption"), 0, i)
             options.addWidget(item, 1, i)
-            options.setColumnStretch(i, (3, 2, 5)[i])
+            options.setColumnStretch(i, (35, 15, 47)[i])
         box.addLayout(options)
         box.addWidget(self.editor.parallel)
         self._fit_ports()
@@ -365,6 +375,7 @@ class DevicePage(QWidget):
             if ready:
                 status = "已连接" if self.ports[key].currentText() == active["ports"][key] else "端口不同"
             self.hardware[key].setText(status)
+            self.disconnected[key].setVisible(status == "未连接")
             indicator = self.indicators[key]
             if locked:
                 indicator.setText("待核实")
@@ -372,6 +383,7 @@ class DevicePage(QWidget):
                 indicator.setText("模拟就绪")
             else:
                 indicator.setText("已连接" if ready else "未绑定")
+            self.ready_icons[key].setVisible(not locked and (ready or dummy))
             indicator.setStyleSheet("color:#008578;" if not locked and (ready or dummy) else "color:#71624a;")
 
     def list_ports(self):

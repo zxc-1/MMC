@@ -1,4 +1,7 @@
 """Presentation of the original Designer forms. No instrument access here."""
+from pathlib import Path
+from functools import lru_cache
+
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
@@ -104,52 +107,58 @@ QLabel#axisCaption {font-size:12px; color:#536c80;}
 """
 
 
-def glyph(shape, color="#ffffff"):
-    """Small line icons drawn using Qt on all platforms."""
-    paths = {
-        "history": [[(3,10),(4,6),(9,3),(16,4),(21,9),(20,16),(15,21),(8,20),(5,17)],
-                    [(1,5),(3,10),(8,9)],[(12,6),(12,12),(16,14)]],
-        "stop": [[(5,5),(19,5),(19,19),(5,19),(5,5)]],
-        "pause": [[(6,4),(10,4),(10,20),(6,20),(6,4)],[(15,4),(19,4),(19,20),(15,20),(15,4)]],
-        "layers": [[(2,7),(12,2),(22,7),(12,12),(2,7)],[(2,12),(12,17),(22,12)],[(2,17),(12,22),(22,17)]],
-        "ports": [[(3,4),(3,8),(9,8),(9,4)],[(6,2),(6,4)],[(6,8),(6,18),(9,21),(12,18),(12,7),(15,4),(18,7),(18,16)],[(15,20),(15,16),(21,16),(21,20)],[(18,20),(18,22)]],
-        "move": [[(2,12),(22,12)],[(7,7),(2,12),(7,17)],[(17,7),(22,12),(17,17)]],
-        "list": [[(3,y),(5,y)] for y in (5,12,19)]+[[(9,y),(21,y)] for y in (5,12,19)],
-        "save": [[(4,3),(16,3),(21,8),(21,21),(3,21),(3,3),(4,3)],[(8,3),(8,9),(15,9),(15,3)],[(7,21),(7,14),(17,14),(17,21)]],
-        "trash": [[(2,6),(22,6)],[(8,6),(9,3),(15,3),(16,6)],[(5,6),(6,21),(18,21),(19,6)],[(10,10),(10,17)],[(14,10),(14,17)]],
-        "calc": [[(4,2),(20,2),(20,22),(4,22),(4,2)],[(8,6),(16,6)]]+[
-            [(x,y),(x+1,y)] for x in (8,12,16) for y in (11,15,19)],
-        "help": [[(9,9),(10,7),(14,7),(15,9),(15,11),(12,13),(12,14)],[(12,17),(12,18)]],
-        "back": [[(19,12),(4,12),(10,6)],[(4,12),(10,18)]],
-        "forward": [[(5,12),(20,12),(14,6)],[(20,12),(14,18)]],
-        "pan": [[(8,13),(8,4),(10,3),(11,4),(11,11),(11,2),(13,2),(14,3),(14,11),(14,4),(16,4),(17,5),(17,12),(17,7),(20,7),(20,16),(17,21),(10,21),(3,12),(4,10),(8,13)]],
-        "zoom": [[(15,15),(21,21)],[(7,10),(13,10)],[(10,7),(10,13)]],
-        "download": [[(3,15),(3,20),(21,20),(21,15)],[(12,3),(12,15)],[(7,10),(12,15),(17,10)]],
-        "fit": [[(3,9),(3,3),(9,3)],[(15,3),(21,3),(21,9)],[(3,15),(3,21),(9,21)],[(15,21),(21,21),(21,15)]],
-        "check": [[(7,12),(10,15),(17,8)]],
-        "copy": [[(7,7),(21,7),(21,21),(7,21),(7,7)],[(3,16),(3,3),(16,3)]],
-        "wave": [[(3,3),(3,21),(22,21)],[(6,15),(10,9),(14,13),(21,5)]],
-        "home": [[(2,11),(12,3),(22,11)],[(5,9),(5,21),(10,21),(10,14),(14,14),(14,21),(19,21),(19,9)]],
-        "start": [[(6,4),(20,12),(6,20),(6,4)]],
-        "folder": [[(2,6),(9,6),(12,9),(22,9),(22,20),(2,20),(2,6)]],
-        "config": [[(3,6),(9,6)],[(13,6),(21,6)],[(9,4),(13,4),(13,8),(9,8),(9,4)],
-                   [(3,17),(13,17)],[(17,17),(21,17)],[(13,15),(17,15),(17,19),(13,19),(13,15)]],
-    }
-    pix = QPixmap(48,48)
-    pix.fill(Qt.transparent)
-    painter = QPainter(pix)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.scale(2,2)
-    painter.setPen(QPen(QColor(color),1.6,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
-    if shape in ("help", "check"):
-        painter.drawEllipse(2,2,20,20)
-    elif shape == "zoom":
-        painter.drawEllipse(3,3,14,14)
-    for path in paths[shape]:
-        for a,b in zip(path,path[1:]):
-            painter.drawLine(*a,*b)
+ART = Path(__file__).resolve().parents[1] / "res" / "workspace"
+
+
+@lru_cache(maxsize=192)
+def _tinted(shape, color, gap):
+    """Color the transparent 2x symbol without stretching its strokes."""
+    mask = QPixmap(str(ART / (shape + ".png")))
+    if mask.isNull():
+        raise FileNotFoundError(ART / (shape + ".png"))
+    image = QPixmap(mask.width()+2*gap, mask.height())
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    painter.drawPixmap(0, 0, mask)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(color))
     painter.end()
-    return QIcon(pix)
+    return image
+
+
+def glyph(shape, color="#ffffff", gap=0):
+    if shape in ("back", "forward", "backward"):
+        icon = QPixmap(36,36)
+        icon.fill(Qt.transparent)
+        painter = QPainter(icon)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 2.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        tip, end = (29,7) if shape == "forward" else (7,29)
+        painter.drawLine(tip,18,end,18)
+        painter.drawLine(tip,18,18,7)
+        painter.drawLine(tip,18,18,29)
+        painter.end()
+        return QIcon(icon)
+    pix = _tinted(shape, color, gap)
+    icon = QIcon(pix)
+    icon.addPixmap(pix, QIcon.Active)
+    icon.addPixmap(_tinted(shape, "#90a3bc", gap), QIcon.Disabled)
+    return icon
+
+
+def action_icon(button, name, color="#2c405b", gap=5):
+    """Qt adds two pixels between an icon and its caption."""
+    size = _tinted(name, color, gap).size()
+    button.setIcon(glyph(name, color, gap))
+    button.setIconSize(QSize(size.width()//2, size.height()//2))
+
+
+def artwork(name):
+    pix = QPixmap(str(ART / (name + ".png")))
+    if pix.isNull():
+        raise FileNotFoundError(ART / (name + ".png"))
+    pix.setDevicePixelRatio(2)
+    return pix
 
 
 def fit(button, title):

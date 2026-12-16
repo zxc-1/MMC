@@ -31,9 +31,14 @@ class ManualPresentation(WindowCase):
             self.wait_for(lambda: not w.scanRunning)
         w.workspace.update_values()
         self.assertEqual(w.progressbar.value(), 100)
+        # Motion feedback can arrive after the worker has committed the last point.
+        if w.moving:
+            self.assertFalse(w.begin_scan_button.isEnabled())
+        self.wait_for(lambda: not w.manual_busy(), seconds=10)
+        self.assertEqual(w.progressbar.value(), 100)
         self.assertEqual(w.workspace.progress_heading.text(), "上次扫描已完成")
         self.assertTrue(w.begin_scan_button.isEnabled())
-        self.assertEqual(w.begin_scan_button.palette().color(QPalette.Button).name(), '#2161ed')
+        self.assertEqual(w.begin_scan_button.palette().color(QPalette.Button).name(), '#1d62ed')
 
     def test_next_scan_clears_previous_completion(self):
         w = self.w

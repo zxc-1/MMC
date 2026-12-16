@@ -13,6 +13,8 @@ from measurement.records import load_import, open_record, report_files, store_im
 from measurement.reporting import results
 from measurement.quality import boundary_checks
 from measurement.uv_compare import compare_csv
+from utilities_qt.widgets import ColumnLayout, dot, highlight_name, search_icon
+from utilities_qt.appearance import action_icon, glyph
 from utilities_qt.widgets import ask, bar, fill, label, open_file, table, StatusDelegate
 from utilities_qt.result_ui import ScanDialog, display
 
@@ -27,7 +29,7 @@ def _panel():
 
 
 def _inset(layout, top=0, bottom=0):
-    layout.setContentsMargins(18, top, 18, bottom)
+    layout.setContentsMargins(21, top, 21, bottom)
     return layout
 
 
@@ -35,9 +37,27 @@ def _table(columns):
     view = table(columns)
     view.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
     view.horizontalHeader().setFixedHeight(39)
-    view.verticalHeader().setDefaultSectionSize(46)
+    view.verticalHeader().setDefaultSectionSize(47)
     view.setAlternatingRowColors(False)
     return view
+
+
+class RecordFilter(QComboBox):
+    """Keep the full search field and show active filters by name."""
+
+    def paintEvent(self, event):
+        if self.currentIndex() != 0:
+            super().paintEvent(event)
+            return
+        from PyQt5.QtGui import QPainter
+        from PyQt5.QtWidgets import QStyle, QStyleOptionComboBox
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        option.subControls = QStyle.SC_ComboBoxFrame
+        painter = QPainter(self)
+        self.style().drawComplexControl(QStyle.CC_ComboBox, option, painter, self)
+        glyph("filter", "#35517a").paint(painter, self.rect().adjusted(11,11,-11,-11))
+        painter.end()
 
 
 class HistoryPage(QWidget):
@@ -76,34 +96,45 @@ class HistoryPage(QWidget):
           QListWidget#runList::item { border-bottom:1px solid #e8edf4; }
           QListWidget#runList::item:selected { background:#edf4ff; border-left:3px solid #2165ff; }
           QListWidget#runList::item:hover:!selected { background:#f7faff; }
-          QLabel#runName { font-weight:600; font-size:15px; color:#152942; }
-          QLabel#historyTitle { font-weight:600; font-size:20px; color:#14253d; }
+          QLabel#listName { font-weight:600; font-size:16px; color:#15243a; }
+          QLabel#historyTitle { font-weight:600; font-size:22px; color:#15243a; }
           QLabel#historyState { background:#eaf2ff; color:#175ee6; padding:3px 7px; border-radius:4px; font-size:13px; }
           QFrame#historyTools { border-top:1px solid #e4ebf3; }
           QFrame#historyFooter { background:#f8fafe; border-top:1px solid #e4ebf3; }
           QPushButton#link { background:transparent; border:none; padding:3px 6px; color:#395477; }
           QPushButton#link:hover { color:#185df5; background:#edf4ff; }
           QPushButton#link:disabled { color:#a9b5c6; }
-          QPushButton#metric { border:0; background:#edf2f9; color:#465c78; border-radius:4px; padding:3px 10px; }
+          QFrame#metrics {background:#edf1f7; border-radius:6px;}
+          QPushButton#metric { border:0; background:transparent; color:#465c78; border-radius:4px; padding:3px 10px; }
           QPushButton#metric:checked { background:white; color:#185df5; border:1px solid #d4e1f1; font-weight:600; }
-          QTabBar::tab { background:white; padding:15px 13px; color:#4d6482; border-bottom:2px solid white; }
-          QTabBar::tab:selected { color:#175ff6; border-bottom-color:#175ff6; font-weight:600; }
+          QTabBar::tab { background:white; padding:15px 0; color:#4d6482; border-bottom:3px solid white; }
+          QTabBar::tab:selected { color:#175ff6; border-bottom-color:#1d62ed; font-weight:475; }
           QTableView::item { border-bottom:1px solid #ebf0f7; }
         """)
 
     def build_list(self, left):
         button = self.recipe.button
         self.import_button = button("导入旧测量", self.import_measurements)
+        self.import_button.setFixedWidth(126)
         left.addLayout(_inset(bar(label("测量记录", "heading"), None, self.import_button), 19, 16))
         self.search = QLineEdit()
         self.search.setPlaceholderText("样品、批次、配方或 Run 编号")
         self.search.setClearButtonEnabled(True)
-        self.filter = QComboBox()
+        search_icon(self.search)
+        self.filter = RecordFilter()
+        self.filter.setAccessibleName("按状态筛选")
+        self.filter.setToolTip("按状态筛选")
+        self.filter.setFixedWidth(40)
+        self.filter.view().setMinimumWidth(130)
+        self.filter.currentIndexChanged.connect(lambda i: self.filter.setFixedWidth(110 if i else 40))
+        self.filter.setFixedHeight(40)
         self.filter.addItems(["全部", "待复核", "已归档", "未完成", "手动采集", "导入测量"])
-        left.addLayout(_inset(bar(self.search, self.filter), 0, 15))
+        left.addLayout(_inset(bar(self.search, self.filter), 1, 18))
         self.records = QListWidget()
         self.records.setObjectName("runList")
         self.records.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.records.setResizeMode(QListWidget.Adjust)
+        self.records.setVerticalScrollMode(self.records.ScrollPerPixel)
         left.addWidget(self.records, 1)
         footer = QFrame()
         footer.setObjectName("historyFooter")
@@ -113,6 +144,7 @@ class HistoryPage(QWidget):
         self.next.setToolTip("下一页")
         self.page_number = label("", "hint")
         folder = button("打开数据目录", lambda: open_file(self.recipe.lib.root), "link")
+        action_icon(folder, "folder", "#405b7e")
         footer.setLayout(_inset(bar(folder, None, self.page_number, self.previous, self.next), 19, 19))
         left.addWidget(footer)
         self.search.textChanged.connect(self.filter_records)
@@ -125,6 +157,7 @@ class HistoryPage(QWidget):
         right.addWidget(card, 472)
         self.title = label("测量记录", "historyTitle")
         self.state = label("", "historyState")
+        self.state.setFixedHeight(22)
         self.context = label("", "hint")
         self.context.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.uv = button("UV 对比", self.compare)
@@ -133,7 +166,7 @@ class HistoryPage(QWidget):
         self.resume = button("查看与恢复", self.resume_record, "primary")
         self.manual = button("参考运算与导出", self.manual_review)
         meta = QVBoxLayout()
-        meta.setSpacing(5)
+        meta.setSpacing(9)
         name = bar(self.title, self.state)
         self.title.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         name.addStretch()
@@ -141,11 +174,14 @@ class HistoryPage(QWidget):
         meta.addWidget(self.context)
         head = bar(self.manual, self.resume, self.uv, self.export, self.archive)
         head.insertLayout(0, meta, 1)
-        from utilities_qt.appearance import glyph
-        for control, icon in ((self.import_button, "folder"), (self.uv, "ports"),
-                              (self.export, "calc"), (self.archive, "save")):
-            control.setIcon(glyph(icon, "#fff" if control is self.archive else "#304e75"))
-        self.chart.addLayout(_inset(head, 20, 20))
+        head.setSpacing(12)
+        for control, icon in ((self.import_button, "import"), (self.uv, "uv"),
+                              (self.export, "report"), (self.archive, "archive")):
+            action_icon(control, icon, "#ffffff" if control is self.archive else "#2c405b")
+            control.setStyleSheet("padding:4px 13px;")
+        for control, width in ((self.uv, 107), (self.export, 122), (self.archive, 112)):
+            control.setFixedWidth(width)
+        self.chart.addLayout(_inset(head, 17, 17))
         self.problem = label("", "hint")
         self.problem.setWordWrap(True)
         self.problem.setAlignment(Qt.AlignCenter)
@@ -156,22 +192,40 @@ class HistoryPage(QWidget):
         self.key = label("", "hint")
         self.key.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.pick = QComboBox()
+        self.pick.setFixedWidth(68)
+        self.pick.currentTextChanged.connect(self._size_angle)
+        self.pick.setStyleSheet("QComboBox {padding:2px 1px 2px 11px; font-size:14px;} QComboBox::drop-down {width:30px;}")
         self.pick.currentIndexChanged.connect(self.update_result)
         self.metric_group = QButtonGroup(self)
         self.metrics = []
         for index, name in enumerate(("AVE", "S", "P", "叠加")):
             metric = QPushButton(name, checkable=True)
             metric.setObjectName("metric")
+            metric.setMinimumWidth(43)
             metric.setToolTip(("平均反射率", "S 偏振", "P 偏振", "叠加 AVE、S 和 P")[index])
             self.metric_group.addButton(metric, index)
             self.metrics.append(metric)
             metric.clicked.connect(self.draw_result)
         self.metrics[0].setChecked(True)
-        self.tools = _inset(bar(self.key, self.pick, *self.metrics), 14, 10)
-        self.tools.setStretch(0, 1)
-        self.tools.setSpacing(5)
+        from utilities_qt.workbench import icon_label
+        self.series_icon = icon_label("trace", "#008574", 26)
+        from utilities_qt.workbench import frame, separator, highlight_segment
+        metrics, row = frame("metrics", True, 3, 1)
+        for item in self.metrics:
+            item.setStyleSheet("min-height:20px; padding:3px 7px;")
+            item.setFixedWidth(48)
+            highlight_segment(item)
+            row.addWidget(item)
+        self.tools = _inset(bar(self.series_icon, self.key, self.pick, metrics, separator(18)), 16, 10)
+        self.tools.setStretch(1, 1)
+        self.tools.setSpacing(12)
+        self.tools.insertSpacing(4, 9)
         tools.setLayout(self.tools)
         self.chart.addWidget(tools)
+
+    def _size_angle(self, text):
+        # The single-angle control stays compact, repeated sets include a suffix.
+        self.pick.setFixedWidth(max(68, self.pick.fontMetrics().horizontalAdvance(text) + 44))
 
     def build_tables(self, right):
         card, bottom = _panel()
@@ -181,6 +235,7 @@ class HistoryPage(QWidget):
         self.tabs.setMinimumHeight(150)
         self.tabs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.details = _table(["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"])
+        self.details.columns = ColumnLayout(self.details, (0, 130, 260, 439, 583, 723, 868))
         self.details.setItemDelegateForColumn(6, StatusDelegate(self.details))
         self.details.setVerticalScrollMode(self.details.ScrollPerPixel)
         self.raw = _table(["序号", "角度", "轮次", "偏振", "波段 (nm)", "光路", "点数", "状态"])
@@ -192,7 +247,10 @@ class HistoryPage(QWidget):
         bottom.addWidget(self.tabs)
         bar_widget = QWidget()
         self.valid = label("", "hint")
-        self.valid.setStyleSheet("color:#00866e;font-size:13px;")
+        self.valid.setStyleSheet("color:#00866e;font-size:14px;")
+        from utilities_qt.workbench import icon_label, separator
+        self.valid_icon = icon_label("check", "#00866e")
+        self.valid_rule = separator(16)
         self.chunk = QSpinBox()
         self.chunk.setPrefix("页 ")
         self.chunk.setMinimum(1)
@@ -202,8 +260,11 @@ class HistoryPage(QWidget):
         self.change = button("选用记录", self.change_selection)
         self.open_report = button("查看文件", self.report_location)
         self.location = button("查看原始文件", lambda: open_file(self.path.parent), "link")
-        actions = bar(self.valid, self.chunk, self.retest, self.change, self.open_report, self.location)
-        actions.setContentsMargins(0, 3, 12, 3)
+        action_icon(self.location, "folder", "#1d62ed")
+        self.location.setStyleSheet("color:#1d62ed;")
+        actions = bar(self.valid_icon, self.valid, self.chunk, self.retest, self.change,
+                      self.open_report, self.valid_rule, self.location)
+        actions.setContentsMargins(0, 11, 12, 11)
         bar_widget.setLayout(actions)
         self.tabs.setCornerWidget(bar_widget)
         self.tabs.currentChanged.connect(self.tab_changed)
@@ -238,6 +299,7 @@ class HistoryPage(QWidget):
         self.search.clear()
         self.filter.setCurrentIndex(0)
         self.search.blockSignals(False)
+        self.filter.setFixedWidth(40)
         self.filter.blockSignals(False)
         r.query.clear()
         r.history_filter()
@@ -277,18 +339,19 @@ class HistoryPage(QWidget):
         for path, fields, batch in self.current_list:
             stamp, sample, recipe, source, state, _, key = fields
             item = QListWidgetItem(self.records)
-            item.setSizeHint(QSize(0, 86))
+            item.setSizeHint(QSize(0, 87))
             item.setToolTip("   ·   ".join((key, batch, source)))
             cell = QWidget()
             box = QVBoxLayout(cell)
-            box.setContentsMargins(18, 12, 16, 12)
-            box.setSpacing(5)
-            name = label(sample, "runName")
+            box.setContentsMargins(20, 15, 20, 12)
+            box.setSpacing(2)
+            name = label(sample, "listName")
             name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-            tag = label("●  " + state)
+            tag = label(state)
             color = {"待复核":"#175ff6", "已归档":"#008874", "已保存":"#008874"}.get(state,"#ae6508")
-            tag.setStyleSheet(f"color:{color};font-size:12px;")
-            row_layout = bar(name, tag)
+            tag.setStyleSheet(f"color:{color};font-size:14px;")
+            row_layout = bar(name, dot(color), tag)
+            row_layout.setSpacing(7)
             row_layout.setStretch(0, 1)
             box.addLayout(row_layout)
             subtitle = label(f"{stamp[5:16]}   ·   {recipe}", "hint")
@@ -304,6 +367,7 @@ class HistoryPage(QWidget):
         self.select_record(self.records.currentRow())
 
     def select_record(self, row):
+        highlight_name(self.records, row)
         if not self.active:
             return
         self._loading = True
@@ -341,7 +405,11 @@ class HistoryPage(QWidget):
         self.problem.hide()
         self.context.clear()
         self.key.clear()
+        self.series_icon.hide()
         self.valid.clear()
+        self.valid.setProperty("allValid", False)
+        self.valid_icon.hide()
+        self.valid_rule.hide()
         self.valid.setToolTip("")
         self.uv.setText("UV 对比")
         self.uv.setToolTip("")
@@ -446,6 +514,8 @@ class HistoryPage(QWidget):
         for widget in [self.pick, *self.metrics]:
             widget.setVisible(show_result)
         self.valid.setVisible(tab == 0)
+        self.valid_rule.setVisible(tab == 0 and bool(self.valid.text()))
+        self.valid_icon.setVisible(tab == 0 and bool(self.valid.property("allValid")))
         self.chunk.setVisible(tab == 0 and len(self.visible_rows)>1000)
         self.retest.setVisible(tab == 1 and self.retest.isEnabled())
         self.change.setVisible(tab == 2 and self.change.isEnabled())
@@ -468,6 +538,9 @@ class HistoryPage(QWidget):
         checks = list(boundary_checks(self.visible_rows))
         self.warnings = {nm for nm, review, _ in checks if review}
         note = " · 交界需复核" if self.warnings else ""
+        all_valid = valid > 0 and valid == len(self.visible_rows) and not self.warnings
+        self.valid.setProperty("allValid", all_valid)
+        self.valid_icon.setVisible(all_valid and self.tabs.currentIndex() == 0)
         self.valid.setText(f"{valid:,} / {len(self.visible_rows):,} 点有效{note}")
         self.valid.setToolTip("\n".join(line for _, _, line in checks))
         self.chunk.setMaximum(max(1, (len(self.visible_rows)+999)//1000))
@@ -522,6 +595,7 @@ class HistoryPage(QWidget):
                 x.append(row[3])
                 y.append(row[index] if row[index] is not None else float("nan"))
             lines.append((x,y,name,("result",index)))
+        self.series_icon.setVisible(selected == 0 and len(lines) == 1)
         self.key.setText("平均反射率 AVE" if len(lines) == 1 and selected == 0 else
                          "  /  ".join(line[2] for line in lines))
         self.plot.xlabel = "Wavelength (nm)"
@@ -560,12 +634,14 @@ class HistoryPage(QWidget):
                     self.plot.xlabel = "Sample index"
                 elif scan["axis"] != "wave":
                     self.plot.xlabel = "Angle (deg)"
+                self.series_icon.hide()
                 self.key.setText(f"手动采集　·　第 {row+1} 条")
             else:
                 choice = (self.record["selected"][row] if tab == 1 else
                           self.record["attempts"][row])
                 idx = row if tab == 1 else choice["index"]
                 step = self.record["plan"][idx]
+                self.series_icon.hide()
                 self.key.setText(f"第 {idx+1} 条　·　{ROLES[step['role']]}　·　{step['pol']} 偏振")
                 if self.session:
                     pts = self.session.read(choice) if choice and choice["state"] == "valid" else []

@@ -2,95 +2,130 @@
 from datetime import datetime
 from pathlib import Path
 from PyQt5.QtCore import Qt, QSize, QTimer, QEvent, QObject
-from PyQt5.QtGui import QPixmap, QIcon
+from PyQt5.QtGui import QColor, QFont, QIcon
 from PyQt5.QtWidgets import (QDialog, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QStackedWidget, QPushButton, QComboBox, QHeaderView, QMenu, QCheckBox,
+    QStackedWidget, QPushButton, QComboBox, QTabBar, QMenu, QCheckBox, QGraphicsDropShadowEffect,
     QSizePolicy, QPlainTextEdit, QAbstractSpinBox, QScrollArea)
 from measurement.method import ROLES, plan
-from utilities_qt.widgets import label, bar, PolarizationDelegate, StatusDelegate
-from utilities_qt.appearance import glyph
+from utilities_qt.widgets import label, bar, ColumnLayout, PolarizationDelegate, ScanNameDelegate, StatusDelegate, dot
+from utilities_qt.appearance import action_icon, artwork, glyph
 
 
 THEME = """
-QMainWindow, QWidget#centralwidget {background:#eff3f9;}
-QWidget {color:#192c48;}
+QMainWindow, QWidget#centralwidget {background:#eff3f8;}
+QWidget {color:#15243a; font-size:15px; font-weight:450;}
 QFrame#panel, QFrame#frame_9, QFrame#frame_10, QFrame#frame_2 {
- background:#fff; border:1px solid #d9e3ef; border-radius:7px;}
-QFrame#top {background:#112441; border:0;}
-QFrame#top QPushButton {background:transparent; border:none; border-radius:0; padding:0 24px;
- color:#c5d3e7; font-weight:400; font-size:16px; border-bottom:3px solid transparent;}
-QFrame#top QPushButton:hover, QFrame#top QPushButton:checked {background:#19365c; color:white; border-bottom:3px solid #5ea6ff;}
-QFrame#top QPushButton:disabled {color:#8fa6c5;}
-QFrame#top QLabel#wordmark {color:white; font-size:24px; font-weight:700; padding-right:24px;}
-QLabel#connection {background:#1d3453; color:#cbe1fe; border:1px solid #3f5673; border-radius:5px; padding:5px 14px;}
-QFrame#modeStrip {background:#ebf0f7; border-radius:7px;}
-QFrame#modeStrip QPushButton {color:#465c79; background:transparent; border:none; font-weight:600; font-size:15px;}
+ background:#fff; border:1px solid #dce4ee; border-radius:7px;}
+QFrame#top {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0c1b32,stop:0.5 #122645,stop:1 #10223b); border:0;}
+QFrame#top QPushButton {background:transparent; border:none; border-radius:0; padding:0;
+ color:#c5d3e7; font-weight:400; font-size:16px; border-bottom:0;}
+QFrame#top QPushButton:hover, QFrame#top QPushButton:checked {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #122847,stop:1 #193b68); color:white;}
+QFrame#top QPushButton:disabled {color:#a8bad2;}
+QFrame#top QLabel#wordmark {color:white; font-size:25px; font-weight:700; padding:0;}
+QFrame#connection {background:#1d3453; color:#cbe1fe; border:1px solid #3f5673; border-radius:5px;}
+QLabel#modeName {color:#bfdefe; font-size:14px; font-weight:450;}
+QFrame#modeStrip {background:#edf1f7; border-radius:7px;}
+QFrame#modeStrip QPushButton {color:#465c79; background:transparent; border:none; font-weight:475; font-size:16px;}
 QFrame#modeStrip QPushButton:checked {color:#2165f7; background:white; border:1px solid #dce5ef;}
-QPushButton {background:white; border:1px solid #cfdaeb; color:#243e61; font-size:14px; padding:4px 10px; border-radius:5px;}
+QPushButton {background:white; border:1px solid #d4deeb; color:#2c405b; font-size:14px; padding:4px 10px; border-radius:5px;}
 QPushButton#primary, QPushButton#begin_scan_button, QPushButton#begin_scan_button_3, QPushButton#begin_scan_button_4 {
- background:#2161ed; color:white; border-color:#195ee9;}
-QPushButton#master_stop_button {background:#fff6f6; color:#ce3242; border:1px solid #ffbdc2;}
+ background:#1d62ed; color:white; border-color:#195ee9;}
+QPushButton#master_stop_button {background:#fff6f6; color:#db3039; border:1px solid #ffbdc2;}
 QPushButton#link {background:transparent; color:#2166f7; border:none; padding:0 3px;}
 QPushButton#master_stop_button:disabled, QPushButton:disabled, QPushButton#primary:disabled {color:#91a0b6;background:#f0f4fa; border-color:#e2eaf3;}
 QPushButton#primary:hover, QPushButton#begin_scan_button:hover {background:#154cca;}
-QPushButton#link:hover {background:#eaf2ff;}
-QLabel#headline {font-size:23px; font-weight:600; color:#13233c;}
-QLabel#key {color:#637793; font-size:13px;}
-QLabel#positive {color:#008970; font-weight:500; font-size:14px;}
+QPushButton#link:hover {background:#eaf3ff;}
+QLabel#headline {font-size:27px; font-weight:600; color:#15243a;}
+QLabel#key {color:#5e7188; font-size:14px;}
+QLabel#hint {font-size:14px; color:#556c8b;}
+QLabel#positive {color:#008970; font-weight:450; font-size:14px;}
 QLabel#number {color:#1960fc; font-size:18px; font-weight:600;}
 QLabel#datum {font-weight:600; color:#122642; font-size:16px;}
-QLabel#heading, QLabel#plotTitle {font-weight:600;font-size:18px;color:#12233d;}
-QFrame#statistics {background:#f7faff; border-top:1px solid #e0e8f2;}
-QFrame#statistics QLabel#measure, QFrame#statistics QLabel#electric {font-size:27px;font-weight:600;}
-QFrame#statistics QLabel#electric {color:#2166ff;}
-QFrame#rule {background:#e4eaf4; border:none;}
+QLabel#heading, QLabel#plotTitle {font-weight:600;font-size:18px;color:#15243a;}
+QFrame#statistics {background:#f8fafd; border-top:1px solid #e0e8f2;}
+QFrame#statistics QLabel#measure, QFrame#statistics QLabel#electric {font-size:28px;font-weight:700;}
+QFrame#statistics QLabel#electric {color:#1d62ed;}
+QFrame#rule {background:#e5ebf3; border:none;}
 QLabel#runHint {background:#eff6ff; padding:7px;color:#1851b9;font-size:13px;}
 QLabel#runHint[attention="true"] {background:#fff3da;color:#874404;}
-QFrame#bottom {background:#f9fbff; border-top:1px solid #dce6f2;}
-QFrame#bottom QLabel {color:#536c8d;font-size:13px;}
-QTableView {outline:none; font-size:14px; background:white;alternate-background-color:white;selection-background-color:#eaf2ff;selection-color:#1558dc; border:0;}
-QTableView::item {border:0;border-bottom:1px solid #e4eaf3;padding:3px 5px;}
-QHeaderView::section {background:#f5f8fc;color:#60728e;border:none;border-top:1px solid #e1e8f2;border-bottom:1px solid #e1e8f2;font-size:14px; font-weight:500; padding:5px;}
-QTabBar::tab {border:0;border-bottom:2px solid transparent; font-weight:500; font-size:15px; padding:15px 14px; color:#566c8a; background:white;}
-QTabBar::tab:selected {background:white;color:#1a62f4; border-bottom:2px solid #2166ff;}
+QFrame#bottom {background:#f8fafd; border-top:1px solid #dce6f2;}
+QFrame#bottom QLabel {color:#506784;font-size:13px;}
+QTableView {outline:none; font-weight:450; color:#15243a; font-size:15px; background:white;alternate-background-color:white;selection-background-color:#eaf3ff;selection-color:#143f79; border:0;}
+QTableView::item {border:0;border-bottom:1px solid #e5ebf3;padding:3px 5px;}
+QTableView[aligned="true"]::item {padding:0 2px 0 19px;}
+QHeaderView::section {background:#f6f8fb;color:#60728a;border:none;border-top:1px solid #dfe7f0;border-bottom:1px solid #dfe7f0;font-size:14px; font-weight:450; padding:5px;}
+QTabBar {font-size:16px;}
+QTabBar::tab {border:0;border-bottom:3px solid transparent; font-size:16px; color:#566c8a; background:white;}
+QTabBar::tab:selected {background:white;color:#1a62f4; border-bottom:2px solid #1d62ed;}
 QProgressBar {background:#e7edf6;}
-QProgressBar::chunk {background:#2166ff;}
-QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox {border:1px solid #cfdced; border-radius:5px; padding:3px 8px;}
+QProgressBar::chunk {background:#1d62ed;}
+QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox {border:1px solid #d4deeb; border-radius:6px; padding:3px 11px;}
 QComboBox::drop-down {border:0;}
+QFrame#progress QLabel#number {font-size:22px;}
+QFrame#live QLabel#number {font-size:16px;}
+QFrame#live QLabel#runHint[confirmed="true"] {font-size:14px; padding:0;}
+QFrame#live QLabel#version {color:#1d62ed; background:#edf4ff; border-radius:4px; padding:1px 7px; font-size:13px;}
 QFrame#controls QPushButton {min-height:36px; font-size:16px; border-radius:7px;}
 QFrame#modeStrip QPushButton {min-height:30px;}
 QFrame#manual QComboBox, QFrame#manual QSpinBox, QFrame#manual QDoubleSpinBox,
 QFrame#setup QLineEdit, QFrame#setup QComboBox {min-height:32px; font-size:15px;}
 QFrame#target QPushButton {min-height:30px;}
 QFrame#statistics QLabel#key, QFrame#frame_9 QLabel#key {font-size:14px;}
-QFrame#runBar QPushButton#link:checkable {font-size:15px; min-height:52px; border-radius:0; padding:0 6px; color:#566b88; border-bottom:3px solid transparent;}
+QFrame#runBar QPushButton#link[checkable="true"] {font-size:16px; min-height:53px; border-radius:0; padding:0 6px; color:#566b88; border-bottom:3px solid transparent;}
+QFrame#runBar QLabel#planCount {color:#1d62ed; background:#edf4ff; font-size:13px; border-radius:4px;}
 QFrame#runBar QPushButton:checked {background:white; color:#2165ff; border-bottom:3px solid #2165ff;}
 QFrame#top QPushButton:checked:disabled {color:white;}
 QFrame#frame_9 QLabel#status_label {color:#008970;}
 QFrame#target QPushButton#move_pos_button {background:#edf4ff; border-color:#c8dafe; color:#2165ff;}
 QFrame#setup QLabel#number {font-size:14px; padding:3px 7px; border-radius:4px; background:#edf4ff;}
 QFrame#live QLabel#runHint[confirmed="true"] {color:#008970; background:white;}
-QFrame#statistics QLabel#key {color:#496181;}
+QFrame#statistics QLabel#key {color:#465973;}
 QFrame#recordButtons QPushButton {color:#284462;}
+QTabBar::tab:first {margin-left:22px;}
+QTabBar::tab {font-weight:450; margin:0 14px; padding:15px 0;}
+QTabBar::tab:selected {font-weight:475; border-bottom:3px solid #1d62ed;}
+QToolBar {spacing:4px;}
+QToolBar::separator {background:#dce4ee; margin:9px 5px; width:1px;}
+QScrollBar:vertical {background:#f8fafd; width:7px;}
+QScrollBar::handle:vertical {background:#c6d4e4; border-radius:2px; min-height:26px; margin:0 1px;}
+QToolBar QToolButton:checked {background:#edf4ff;}
 QFrame#frame_9 QProgressBar {margin:0;}
-QTableView::item:selected {background:#eaf2ff;}
-QFrame#runBar QPushButton#link:checked {color:#2165ff; border-radius:0;}
+QTableView::item:selected {background:#eaf3ff;}
+QFrame#runBar QPushButton#link[checkable="true"]:checked {color:#1d62ed; border-bottom:3px solid #1d62ed; border-radius:0;}
 QFrame#setup QComboBox, QFrame#live QLabel#datum {font-size:15px;}
-QFrame#top QPushButton:checked {color:white; font-weight:600;}
+QFrame#top QPushButton:checked {color:white; font-weight:475;}
 QFrame#manual QSpinBox::up-button, QFrame#manual QSpinBox::down-button,
 QFrame#panel QSpinBox::up-button, QFrame#panel QSpinBox::down-button {
     width:26px; border:none; background:transparent; }
-QFrame#manual QCheckBox::indicator {width:15px; height:15px;}
+QTableView QCheckBox {padding-left:9px;}
+QFrame#manual QCheckBox {spacing:8px; font-size:14px;}
+QFrame#stat QLabel#key {font-weight:450;}
+QFrame#manual QLabel#fieldCaption, QFrame#setup QLabel#fieldCaption {
+ color:#465c79; font-weight:475; font-size:14px;}
+QFrame#manual QLabel#status_label {font-size:14px;}
+QFrame#setup QLabel#number {font-size:13px;}
+QFrame#live QLabel#datum {font-size:16px;}
+QFrame#statistics QFrame#rule {background:#dce4ee;}
+QFrame#statistics {border-bottom-left-radius:6px; border-bottom-right-radius:6px;}
+QFrame#runBar QComboBox, QFrame#planBar QComboBox {padding:3px 1px 3px 10px; min-height:24px; font-size:14px;}
+QFrame#controls QPushButton {font-weight:475;}
+QFrame#target QPushButton, QFrame#recordButtons QPushButton {font-weight:450; color:#2c405b;}
+QComboBox::drop-down {width:38px; border:0;}
+QFrame#runBar QComboBox::drop-down, QFrame#planBar QComboBox::drop-down {width:26px;}
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {border-color:#79a8f8;}
 QFrame#planBar QLabel#hint {font-size:14px;}
 QFrame#progress QLabel#key {font-size:14px;}
-QToolBar {spacing:6px;}
 QToolButton {padding:6px;}
 """
 
 
 _icons = (Path(__file__).resolve().parents[1] / "res").as_posix()
 THEME += """
-QComboBox::down-arrow {image:url("%(icons)s/chevron.png"); width:14px; height:14px;}
+QFrame#manual QCheckBox::indicator, QTableView QCheckBox::indicator {
+ width:16px; height:16px; image:url("%(icons)s/workspace/unchecked.png");}
+QFrame#manual QCheckBox::indicator:checked, QTableView QCheckBox::indicator:checked {
+ image:url("%(icons)s/workspace/checked.png");}
+QComboBox::down-arrow {image:url("%(icons)s/workspace/chevron.png"); width:14px; height:14px;}
 QFrame#manual QSpinBox::up-arrow, QFrame#panel QSpinBox::up-arrow {
     image:url("%(icons)s/chevron-up.png"); width:12px; height:12px;}
 QFrame#manual QSpinBox::down-arrow, QFrame#panel QSpinBox::down-arrow {
@@ -114,6 +149,48 @@ def line(layout):
     layout.addWidget(rule)
 
 
+def icon_label(name, color="#536b8b", size=16):
+    icon = label()
+    icon.setPixmap(glyph(name, color).pixmap(size, size))
+    icon.setFixedSize(size, size)
+    return icon
+
+
+def number_label(kind):
+    widget = label("", kind)
+    font = widget.font()
+    # The portable face has wider digits and capitals than the native Mac face.
+    compact = ".AppleSystemUIFont" not in font.families()
+    font.setLetterSpacing(QFont.AbsoluteSpacing, (-1.38 if kind == "headline" else -2.0) if compact else -.55)
+    widget.setFont(font)
+    return widget
+
+
+def separator(height=20):
+    divider = QFrame()
+    divider.setFixedSize(1, height)
+    divider.setStyleSheet("background:#dce4ee; border:0;")
+    return divider
+
+
+def highlight_segment(button):
+    shadow = QGraphicsDropShadowEffect(button)
+    shadow.setBlurRadius(6)
+    shadow.setOffset(0, 1)
+    shadow.setColor(QColor(26, 54, 94, 36))
+    shadow.setEnabled(button.isChecked())
+    button.setGraphicsEffect(shadow)
+    button.toggled.connect(shadow.setEnabled)
+
+
+def toggle_icon(button, shape, active, idle):
+    icon = glyph(shape, idle, gap=8)
+    on = glyph(shape, active, gap=8).pixmap(64, 48)
+    for mode in (QIcon.Normal, QIcon.Active, QIcon.Disabled):
+        icon.addPixmap(on, mode, QIcon.On)
+    button.setIcon(icon)
+
+
 def push(title, callback, kind=""):
     b = QPushButton(title)
     b.setObjectName(kind)
@@ -121,13 +198,18 @@ def push(title, callback, kind=""):
     return b
 
 
-def grid_fields(layout, pairs):
+def grid_fields(layout, pairs, row_height=47):
     grid = QGridLayout()
-    grid.setHorizontalSpacing(12)
+    grid.setHorizontalSpacing(16)
     grid.setVerticalSpacing(8)
     for i,(text,field) in enumerate(pairs):
         row, col = divmod(i,2)
-        grid.addWidget(label(text,"key"),row*2,col)
+        caption = label(text,"fieldCaption")
+        caption.setFixedHeight(19)
+        grid.addWidget(caption,row*2,col)
+        if row:
+            grid.setRowMinimumHeight(row*2-1, row_height)
+            grid.setAlignment(grid.itemAtPosition(row*2-1,col).widget(), Qt.AlignTop)
         field.setMinimumWidth(0)
         field.setMaximumWidth(16777215)
         field.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
@@ -136,24 +218,30 @@ def grid_fields(layout, pairs):
     layout.addLayout(grid)
 
 
-def legend(layout, captions):
+def legend(layout, captions, version=None):
     items = []
+    group = QVBoxLayout()
+    group.setSpacing(12)
+    layout.addLayout(group)
     for caption in captions:
         v = label()
         v.setWordWrap(True)
         key = label(caption,"key")
-        key.setFixedWidth(80)
+        key.setFixedWidth(74)
         row = bar(key,v)
-        row.setStretch(1,1)
-        layout.addLayout(row)
+        if not items and version:
+            row.addWidget(version)
+            row.addStretch()
+        else:
+            row.setStretch(1,1)
+        group.addLayout(row)
         items.append(v)
     return items
 
 
-def stretch_table(t):
+def stretch_table(t, starts):
     t.setAlternatingRowColors(False)
-    t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-    t.horizontalHeader().setMinimumSectionSize(48)
+    t.columns = ColumnLayout(t, starts)
     t.horizontalHeader().setFixedHeight(39)
     t.verticalHeader().setDefaultSectionSize(39)
     t.verticalHeader().hide()
@@ -212,40 +300,65 @@ class Workspace(QObject):
             (page.left if index == 1 else page.sidebar).setFixedWidth(width)
         compact = self.parent().height() < 850
         self.statistics.setFixedHeight(76 if compact else 100)
-        self.manual.layout.setSpacing(9 if compact else 19)
-        self.manual.scroll.widget().layout().setSpacing(8 if self.parent().height() < 930 else 13)
+        # Preserve the complete directory row at 900 px as well as the full-size layout.
+        gap = max(9, min(24, 18 + (self.parent().height() - 900) // 5))
+        self.manual.layout.setSpacing(gap)
+        self.manual.scroll.widget().layout().setSpacing(8 if self.parent().height() < 930 else 15)
         self.modes.setFixedHeight(42 if compact else 48)
-        self.progress.setMinimumHeight(max(0, min(115, self.parent().height() - 845)))
+        self.fit_progress()
         self.plan_bar.setFixedHeight(70)
         self.run_bar.setFixedHeight(56)
+        self.fit_statistics()
+
+    def fit_progress(self):
+        live = self.display.run_mode
+        self.progress.setMinimumHeight(max(0, min(141 if live else 102, self.parent().height()-795)))
+        self.progress.layout().setSpacing(10 if self.parent().height() >= 930 else 6)
 
     def header(self, outer, toolbar):
         top, row = frame("top",True,0,0)
         top.setFixedHeight(66)
         row.setContentsMargins(24,0,18,0)
         logo = label()
-        logo.setPixmap(QPixmap(str(Path(__file__).resolve().parents[1]/"res/mmc_mark.png")).scaled(
-            46,32,Qt.KeepAspectRatio,Qt.SmoothTransformation))
+        logo.setPixmap(artwork("brand"))
+        logo.setContentsMargins(0, 0, 0, 2)
         row.addWidget(logo)
-        wordmark = label("  MMC","wordmark")
-        wordmark.setFixedWidth(118)
+        row.addSpacing(10)
+        wordmark = label("MMC","wordmark")
+        wordmark.setFixedWidth(88)
         row.addWidget(wordmark)
+        rule = separator(24)
+        rule.setStyleSheet("background:#394962;")
+        row.addWidget(rule)
+        row.addSpacing(19)
         self.nav=[]
         for n,(title,icon) in enumerate(zip(("测量工作台","配方库","历史与报告","设备与校准"),
                                           ("wave","layers","history","ports"))):
             b=push(title,lambda checked,i=n:self.r.guard(lambda:self.show_page(i)))
-            b.setIcon(glyph(icon,"#ccd9ee"))
-            b.setFixedWidth(122 if n == 1 else 158)
-            b.setIconSize(QSize(19,19))
+            toggle_icon(b, icon, "#7ad4ff", "#ccd9ee")
+            b.setAccessibleName(title)
+            b.setFixedWidth(126 if n == 1 else 158)
+            b.setIconSize(QSize(28,20))
             b.setFixedHeight(66)
             b.setCheckable(True)
             b.setChecked(n==0)
+            underline = QFrame(b)
+            underline.setGeometry(16, 63, b.width()-32, 3)
+            underline.setStyleSheet("background:#66b4ff; border:0;")
+            underline.setAttribute(Qt.WA_TransparentForMouseEvents)
+            underline.setVisible(b.isChecked())
+            b.toggled.connect(underline.setVisible)
             row.addWidget(b)
             self.nav.append(b)
         row.addStretch()
-        self.source = label("", "connection")
-        self.source.setFixedHeight(32)
-        row.addWidget(self.source)
+        mode, group = frame("connection", True, 0, 7)
+        mode.setFixedHeight(32)
+        group.setContentsMargins(10,0,10,0)
+        self.flask = icon_label("flask", "#bfdefe")
+        group.addWidget(self.flask)
+        self.source = label("", "modeName")
+        group.addWidget(self.source)
+        row.addWidget(mode)
         row.addSpacing(12)
         menu = QMenu(self.parent())
         for folder in toolbar.menus:
@@ -264,13 +377,15 @@ class Workspace(QObject):
         self.spectral_action=menu.addAction("光谱运算",toolbar.spectral)
         menu.addAction("清空显示",toolbar.clear)
         self.options=push("",lambda:menu.exec_(self.options.mapToGlobal(self.options.rect().bottomLeft())))
-        self.options.setIcon(glyph("config","#d6e6fa"))
+        self.options.setIcon(glyph("gear","#d6e6fa"))
+        self.options.setIconSize(QSize(20,20))
         self.options.setToolTip("机台设置和原 MMC 菜单")
         self.options.setFixedSize(46, 40)
         row.addWidget(self.options)
         help_button=push("",toolbar.manual)
         help_button.setFixedSize(46, 40)
         help_button.setIcon(glyph("help", "#d6e6fa"))
+        help_button.setIconSize(QSize(20,20))
         help_button.setToolTip("MMC 使用手册")
         row.addWidget(help_button)
         outer.insertWidget(0,top)
@@ -323,13 +438,14 @@ class Workspace(QObject):
     def controls(self):
         r=self.r
         box=self.manual.layout
-        box.setContentsMargins(22,19,22,23)
+        box.setContentsMargins(23,19,23,24)
         box.setSpacing(8)
         self.modes, row=frame("modeStrip",True,4,3)
         for button,icon in ((r.run_mode,"layers"),(r.manual,"config")):
             button.setMinimumHeight(28)
-            button.setIcon(glyph(icon,"#3763a0"))
-            button.setIconSize(QSize(18,18))
+            highlight_segment(button)
+            toggle_icon(button, icon, "#1d62ed", "#536883")
+            button.setIconSize(QSize(26,18))
             row.addWidget(button,1)
         box.insertWidget(0,self.modes)
         r.history_button.hide()
@@ -339,34 +455,39 @@ class Workspace(QObject):
         self.recipe_controls()
         self.progress, progress=frame("progress",gap=11)
         line(progress)
+        progress.addSpacing(14)
         progress.setContentsMargins(0, 0, 0, 0)
         self.progress_heading=label("总进度","heading")
+        self.progress_done = icon_label("check", "#008970")
+        self.progress_done.hide()
         self.manual_done = False
         self.percent=label("0%","number")
         self.count, self.timer_text = label("","key"), label("","key")
         self.finished_count = label("", "key")
         self.finished_count.hide()
-        progress.addLayout(bar(self.progress_heading,None,self.finished_count,self.percent))
+        progress.addLayout(bar(self.progress_done,self.progress_heading,None,self.finished_count,self.percent))
         self.area.progress.setFixedHeight(8)
         self.area.progress.setTextVisible(False)
         self.area.progress.setRange(0,100)
         progress.addWidget(self.area.progress)
-        progress.addLayout(bar(self.count,None,self.timer_text))
+        self.elapsed_icon = icon_label("timer")
+        progress.addLayout(bar(self.count,None,self.elapsed_icon,self.timer_text))
         progress.addStretch()
         box.addWidget(self.progress)
-        self.actions, actions = frame("controls",True,0,8)
+        self.actions, actions = frame("controls",True,0,12)
         self.buttons=[*self.manual.starts,
                       r.start,r.pause,r.check_switch,r.back,r.show_report,self.area.stop]
         for b in self.buttons:
             b.setMinimumSize(0,36)
             b.setMaximumSize(16777215, 16777215)
             b.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
-            actions.addWidget(b, 5 if b is self.area.stop else 6)
+            actions.addWidget(b, 158 if b is self.area.stop else 194)
+            b.setIconSize(QSize(26,18))
         for start in (*self.manual.starts, r.start):
-            start.setIcon(glyph("start"))
+            start.setIcon(glyph("start",gap=8))
         self.area.stop.setText("停止")
-        self.area.stop.setIcon(glyph("stop","#ce3242"))
-        r.pause.setIcon(glyph("pause"))
+        self.area.stop.setIcon(glyph("stop","#db3039",gap=8))
+        r.pause.setIcon(glyph("pause",gap=8))
         r.pause.setText("暂停采集")
         r.pause.setObjectName("primary")
         r.show_report.setText("查看结果")
@@ -386,34 +507,44 @@ class Workspace(QObject):
         self.manual.scroll.setWidget(panel)
         self.manual.status.setMinimumWidth(0)
         self.manual.status.setMaximumWidth(170)
-        v.addLayout(bar(label("设备控制","heading"),None,self.manual.status))
+        self.manual_ready = icon_label("check", "#008970")
+        v.addLayout(bar(label("设备控制","heading"),None,self.manual_ready,self.manual.status))
         self.axis=QComboBox()
         self.axis.addItems(["单色仪","样品台旋转","样品台平移","联动扫描","探测器旋转","样品角度"])
-        grid_fields(v,[("扫描轴",self.axis),("信号来源",self.area.detectors)])
-        self.target_text=label("目标位置","key")
-        v.addWidget(self.target_text)
+        axis_fields = QVBoxLayout()
+        axis_fields.setContentsMargins(0, 3, 0, 0)
+        grid_fields(axis_fields, [("扫描轴",self.axis),("信号来源",self.area.detectors)])
+        v.addLayout(axis_fields)
+        self.target_text=label("目标位置","fieldCaption")
+        target = QVBoxLayout()
+        target.setSpacing(7)
+        target.addWidget(self.target_text)
         self.hidden_axis=label("", "key")
         self.hidden_axis.setWordWrap(True)
-        v.addWidget(self.hidden_axis)
+        target.addWidget(self.hidden_axis)
         self.move_stack=QStackedWidget()
         self.move_stack.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         for spin,move,home,unit in self.manual.moves:
-            f, row = frame("target",True,0,6)
+            f, row = frame("target",True,0,10)
             self.spin(spin,unit)
             row.addWidget(spin,1)
             for b,title in ((move,"移动"),(home,"回零")):
                 b.setMinimumSize(0,0)
                 b.setMaximumSize(84,40)
-                b.setIcon(glyph("move" if b is move else "home", "#28578f"))
-                b.setFixedWidth(82)
+                action_icon(b, "move" if b is move else "home", "#1b61e9" if b is move else "#2c405b")
+                b.setFixedWidth(84)
                 b.setText(title)
                 row.addWidget(b)
             self.move_stack.addWidget(f)
-        v.addWidget(self.move_stack)
+        target.addWidget(self.move_stack)
+        v.addLayout(target)
+        v.addSpacing(9)
         line(v)
+        v.addSpacing(7)
         self.queue_link=push("指令队列",self.open_queue,"link")
-        self.queue_link.setIcon(glyph("list", "#2166ff"))
+        action_icon(self.queue_link, "list", "#1d62ed", 3)
         v.addLayout(bar(label("扫描参数","heading"),None,self.queue_link))
+        v.addSpacing(3)
         self.scan_stack=QStackedWidget()
         self.scan_stack.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         for k,repeat in enumerate(self.manual.repeats):
@@ -425,17 +556,20 @@ class Workspace(QObject):
             grid_fields(fields,pairs+[("重复次数",repeat)])
             self.scan_stack.addWidget(f)
         v.addWidget(self.scan_stack)
-        line(v)
+        v.addSpacing(7)
         self.auto=QCheckBox("自动保存")
         self.auto.setChecked(self.manual.autosave.isChecked())
         self.auto.toggled.connect(self.manual.autosave.setChecked)
         self.manual.autosave.toggled.connect(self.auto.setChecked)
         self.directory=push("选择目录",self.manual.directory.trigger,"link")
-        self.directory.setIcon(glyph("folder", "#2166ff"))
-        v.addLayout(bar(self.auto,None,self.directory))
+        action_icon(self.directory, "folder", "#1d62ed", 3)
+        storage = QVBoxLayout()
+        storage.setSpacing(8)
+        storage.addLayout(bar(self.auto,None,self.directory))
         self.path=label("","key")
         self.path.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        v.addWidget(self.path)
+        storage.addLayout(bar(icon_label("folder"), self.path))
+        v.addLayout(storage)
         v.addStretch()
         self.axis.currentIndexChanged.connect(self.sync_axis)
         for action in self.manual.axis_views:
@@ -447,7 +581,7 @@ class Workspace(QObject):
         spin.setMaximumSize(16777215,40)
         spin.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
         spin.setButtonSymbols(QAbstractSpinBox.NoButtons)
-        spin.setSuffix(" "+unit)
+        spin.setUnit(unit)
 
     def sync_axis(self):
         i=self.axis.currentIndex()
@@ -464,7 +598,7 @@ class Workspace(QObject):
         if i in (1,2,3):
             self.manual.scan_type.setCurrentIndex(i-1)
             for spin in self.manual.ranges[1]:
-                spin.setSuffix(" mm" if i==2 else " °")
+                spin.setUnit("mm" if i==2 else "°")
         for j,b in enumerate(self.buttons[:3]):
             b.setVisible(visible and not self.display.run_mode and i!=5 and j==self.scan_stack.currentIndex())
 
@@ -476,32 +610,51 @@ class Workspace(QObject):
         self.recipe_stack=QStackedWidget()
         self.recipe_stack.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
         r.layout().addWidget(self.recipe_stack)
-        page, v=frame("setup",gap=19)
+        page, v=frame("setup",gap=20)
         self.recipe_stack.addWidget(page)
         v.addLayout(bar(label("新建测量","heading"),None,label("待开始","number")))
-        grid_fields(v,[("样品编号",r.sample),("样品尺寸",r.sizebox),("批次编号",r.batch),("操作员",r.operator)])
+        grid_fields(v,[("样品编号",r.sample),("样品尺寸",r.sizebox),("批次编号",r.batch),("操作员",r.operator)], row_height=50)
+        v.addSpacing(5)
         line(v)
-        v.addLayout(bar(label("测量配方","heading"),None,push("管理配方",lambda:self.show_page(1),"link")))
+        manage = push("管理配方", lambda:self.show_page(1), "link")
+        action_icon(manage, "layers", "#1d62ed", 3)
+        v.addLayout(bar(label("测量配方","heading"),None,manage))
         v.addWidget(r.pick)
         self.details=legend(v,["测试角度","偏振","扫描范围","测量轮数"])
+        v.addSpacing(10)
         line(v)
         self.ready_text=label("","positive")
-        v.addLayout(bar(label("测量准备","heading"),None,self.ready_text))
-        v.addWidget(r.desc)
+        self.ready_icon = icon_label("check", "#008970")
+        v.addLayout(bar(label("测量准备","heading"),None,self.ready_icon,self.ready_text))
+        v.addLayout(bar(icon_label("ports"),r.desc))
         v.addStretch()
         live,b=frame("live",gap=18)
         self.recipe_stack.addWidget(live)
         self.state = label("","positive")
-        b.addLayout(bar(label("当前样品","heading"),None,self.state))
-        self.sample=label("","headline")
+        self.state_dot = dot("#008970")
+        sample_block = QVBoxLayout()
+        sample_block.setSpacing(16)
+        sample_block.addLayout(bar(label("当前样品","heading"),None,self.state_dot,self.state))
+        b.addLayout(sample_block)
+        self.sample=number_label("headline")
         self.sample.setWordWrap(True)
-        b.addWidget(self.sample)
-        self.spec=legend(b,["测量配方","批次编号","样品尺寸","操作员"])
+        sample_block.addWidget(self.sample)
+        self.version = label("", "version")
+        self.version.setFixedHeight(22)
+        self.spec = legend(b, ["测量配方","批次编号","样品尺寸","操作员"], self.version)
+        b.addSpacing(11)
         line(b)
+        b.addSpacing(4)
         self.step=label("","number")
-        b.addLayout(bar(label("当前扫描","heading"),None,self.step))
+        self.step_total = label("", "hint")
+        self.step_total.setStyleSheet("font-size:16px;")
+        scan = bar(label("当前扫描","heading"), None, self.step, self.step_total)
+        scan.setSpacing(4)
+        b.addLayout(scan)
         grid=QGridLayout()
-        grid.setSpacing(12)
+        grid.setHorizontalSpacing(32)
+        grid.setVerticalSpacing(6)
+        grid.setRowMinimumHeight(1, 38)
         self.info=[]
         for n,title in enumerate(("光路","偏振","测试角度","扫描波段","步长","滤片")):
             row,col=divmod(n,3)
@@ -510,7 +663,12 @@ class Workspace(QObject):
             grid.addWidget(field,row*2+1,col)
             self.info.append(field)
         b.addLayout(grid)
-        b.addWidget(r.notice)
+        self.confirmed = icon_label("check", "#008970")
+        r.notice.setStyleSheet("padding:0;")
+        notice = bar(self.confirmed, r.notice)
+        notice.setStretch(1,1)
+        b.addLayout(notice)
+        notice.setSpacing(6)
         b.addStretch()
         self.review_buttons, row=frame("reviewButtons",True,0,4)
         r.retest.setText("复测")
@@ -529,15 +687,22 @@ class Workspace(QObject):
     def plots(self):
         self.display.plot_layout.setContentsMargins(0,4,0,0)
         self.display.plot_layout.setSpacing(0)
-        self.display.header.setContentsMargins(22,12,22,14)
-        self.display.header.setSpacing(10)
+        self.display.header.setContentsMargins(22,9,22,14)
+        self.display.header.setSpacing(13)
         self.trace=label("","key")
-        self.trace.setStyleSheet("font-size:14px; padding-left:14px; border-left:1px solid #dbe5f2;")
-        self.display.header.insertWidget(1,self.trace)
+        self.trace.setStyleSheet("font-size:14px; color:#4f6686;")
+        self.trace.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+        self.legend_icon = icon_label("trace", "#1d62ed", 26)
+        self.legend_line = separator(18)
+        self.display.header.insertWidget(1,self.legend_line)
+        self.display.header.insertWidget(2,self.legend_icon)
+        self.display.header.insertWidget(3,self.trace)
         stats, row=frame("statistics",True,0,0)
         self.statistics = stats
         row.setContentsMargins(0,0,0,0)
         self.stats=[]
+        self.stat_blocks=[]
+        self.stat_titles=[]
         self.units=[]
         for title in ("单色仪波长","实时电流","样品台角度","探测器角度","采集点数"):
             if self.stats:
@@ -548,14 +713,19 @@ class Workspace(QObject):
             block, col=frame("stat",gap=5)
             col.setContentsMargins(16, 0, 4, 0)
             col.setAlignment(Qt.AlignVCenter)
-            col.addWidget(label(title,"key"))
-            v=label("—","electric" if title=="实时电流" else "measure")
+            self.stat_titles.append(label(title,"key"))
+            col.addWidget(self.stat_titles[-1])
+            v=number_label("electric" if title=="实时电流" else "measure")
+            v.setText("—")
             suffix=label("","key")
             values = bar(v,suffix,None)
-            values.setSpacing(4)
+            values.setSpacing(6)
             col.addLayout(values)
             self.units.append(suffix)
             self.stats.append(v)
+            values.setAlignment(suffix, Qt.AlignBottom)
+            suffix.setContentsMargins(0,0,0,4)
+            self.stat_blocks.append(block)
             row.addWidget(block,1)
         self.point_label=self.stats[-1]
         self.display.readout.hide()
@@ -571,9 +741,13 @@ class Workspace(QObject):
         self.plan_bar, row=frame("planBar",True,0,10)
         row.setContentsMargins(22,18,20,18)
         row.addWidget(label("扫描计划","heading"))
+        row.addWidget(separator(18))
         row.addWidget(r.summary,1)
         self.pol, self.band = QComboBox(), QComboBox()
         for cb in (self.pol,self.band):
+            cb.setFixedWidth(100)
+            cb.currentTextChanged.connect(lambda text, box=cb: box.setFixedWidth(
+                max(100, box.fontMetrics().horizontalAdvance(text) + 44)))
             row.addWidget(cb)
             cb.currentIndexChanged.connect(self.filter_plan)
         self.record_panel.layout.insertWidget(0,self.plan_bar)
@@ -582,21 +756,35 @@ class Workspace(QObject):
         self.scan_tab=push("扫描计划",lambda:self.show_log(False),"link")
         self.log_tab=push("运行日志",lambda:self.show_log(True),"link")
         self.scan_tab.setCheckable(True)
+        self.scan_tab.setFixedHeight(56)
+        self.scan_tab.setStyleSheet("QPushButton {padding-left:0; padding-right:36px;}")
+        self.plan_count = label("", "planCount")
+        self.plan_count.setParent(self.scan_tab)
+        self.plan_count.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.plan_count.setAlignment(Qt.AlignCenter)
+        self.plan_count.setGeometry(72, 17, 28, 22)
+        self.log_tab.setFixedHeight(56)
         self.log_tab.setCheckable(True)
         self.scan_tab.setChecked(True)
         row.addWidget(self.scan_tab)
+        row.addSpacing(12)
         row.addWidget(self.log_tab)
         row.addStretch()
-        row.addWidget(push("定位当前",self.locate,"link"))
+        locate = push("定位当前", self.locate, "link")
+        action_icon(locate, "target", "#405978", 4)
+        locate.setStyleSheet("color:#405978;")
+        row.addWidget(locate)
+        row.addWidget(separator(18))
         self.state_filter=QComboBox()
+        self.state_filter.setFixedWidth(100)
         self.state_filter.addItems(["全部状态","已核验","待测","采集中","待确认"])
         self.state_filter.currentIndexChanged.connect(self.filter_steps)
         row.addWidget(self.state_filter)
         self.record_panel.layout.insertWidget(1,self.run_bar)
         r.log.setMaximumHeight(16777215)
         r.plan_view.addWidget(r.log)
-        for t in (r.plan,r.steps):
-            stretch_table(t)
+        stretch_table(r.plan, (0, 83, 178, 274, 442, 572, 700, 818))
+        stretch_table(r.steps, (0, 87, 192, 288, 467, 586, 728, 875))
         r.plan.setItemDelegateForColumn(2, PolarizationDelegate(r.plan))
         r.steps.setItemDelegateForColumn(7, StatusDelegate(r.steps))
         r.steps.setVerticalScrollMode(r.steps.ScrollPerPixel)
@@ -607,18 +795,38 @@ class Workspace(QObject):
         self.record_panel.tabs.addTab(self.queue,"指令队列")
         self.queue_index=self.record_panel.tabs.indexOf(self.queue)
         self.record_buttons, actions = frame("recordButtons",True,0,7)
-        actions.setContentsMargins(0,0,16,0)
+        actions.setContentsMargins(0,12,21,12)
+        actions.setSpacing(9)
         for button, icon in zip(self.record_panel.tools, ("calc", "save", "trash")):
-            button.setIcon(glyph(icon, "#314e72"))
+            action_icon(button, icon)
             actions.addWidget(button)
         self.record_panel.tabs.setCornerWidget(self.record_buttons)
         if len(self.record_panel.tables)>1:
             self.record_panel.tabs.setTabText(1,"数据记录" if len(self.record_panel.tables)==2 else "探测器 1")
         for t in self.record_panel.tables:
-            stretch_table(t)
+            stretch_table(t, (0, 200, 332, 462, 587, 710, 811, 914))
             t.verticalHeader().setDefaultSectionSize(48)
+            t.setItemDelegateForColumn(0, ScanNameDelegate(t))
             t.setItemDelegateForColumn(7, StatusDelegate(t))
-        self.record_panel.tabs.currentChanged.connect(self.queue_changed)
+        # Keep the acquisition controller's result=0, detector=n+1 convention.
+        # The visible strip presents data first, followed by calculations and queue.
+        tabs = self.record_panel.tabs
+        order = [*range(1, len(self.record_panel.tables)), 0, self.queue_index]
+        self.record_tabs = QTabBar()
+        self.record_tabs.setDrawBase(False)
+        self.record_tabs.setExpanding(False)
+        self.record_tabs.setFixedHeight(56)
+        self.record_tabs.setStyleSheet("QTabBar::tab {min-height:23px;}")
+        for index in order:
+            self.record_tabs.addTab(tabs.tabText(index))
+        tabs.tabBar().setFixedSize(0, 56)
+        tabs.tabBar().setFocusPolicy(Qt.NoFocus)
+        tabs.setCornerWidget(self.record_tabs, Qt.TopLeftCorner)
+        if tabs.currentIndex() in order:
+            self.record_tabs.setCurrentIndex(order.index(tabs.currentIndex()))
+        self.record_tabs.currentChanged.connect(lambda i: tabs.setCurrentIndex(order[i]) if i >= 0 else None)
+        tabs.currentChanged.connect(lambda i: self.record_tabs.setCurrentIndex(order.index(i)) if i in order else None)
+        tabs.currentChanged.connect(self.queue_changed)
         self.record_panel.queue_actions[0].clicked.connect(self.queue_changed)
 
     def queue_changed(self):
@@ -668,17 +876,31 @@ class Workspace(QObject):
             cb.clear()
             cb.addItem(name)
             cb.addItems(list(dict.fromkeys(r.plan.item(i,col).text() for i in range(r.plan.rowCount()))))
+            cb.setFixedWidth(100)
             cb.blockSignals(False)
         self.filter_plan()
 
+    def fit_statistics(self):
+        live = self.display.run_mode
+        sizes = (228,232,220,220,160) if live else (225,226,214,214,181)
+        pads = (37,60,60,60,60) if live else (37,57,56,56,56)
+        factor = min(1., max(0., (self.parent().width()-1190)/346))
+        layout = self.statistics.layout()
+        for block, size, pad in zip(self.stat_blocks, sizes, pads):
+            layout.setStretchFactor(block, size)
+            block.layout().setContentsMargins(round(10+(pad-10)*factor), 0, 1, 6)
+
     def set_mode(self):
         r=self.r
+        self.fit_statistics()
+        self.fit_progress()
         recipe=self.display.run_mode
         running=recipe and r.session is not None
         self.recipe_stack.setCurrentIndex(1 if running else 0)
         self.area.graph.setVisible(not recipe or running)
         self.area.records.setVisible(recipe or self.area.show_records.isChecked())
         self.record_buttons.setVisible(not recipe)
+        self.record_tabs.setVisible(not recipe)
         self.plan_bar.setVisible(recipe and not running)
         self.run_bar.setVisible(running)
         self.progress.setVisible(not recipe or running)
@@ -703,12 +925,15 @@ class Workspace(QObject):
         run=s.run
         state=s.state
         t=s.row
+        self.state_dot.setVisible(state == "scanning")
         self.state.setText(STATE[state])
         self.sample.setText(run['sample'])
-        for fld,value in zip(self.spec,[run["recipe"]["name"]+"   v"+str(run["recipe"]["version"]),
+        self.version.setText(f"v{run['recipe']['version']}")
+        for fld,value in zip(self.spec,[run["recipe"]["name"],
                 run["batch"] or "—",run["size"],run["operator"]]):
             fld.setText(value)
-        self.step.setText(f"{run['cursor']+1} / {len(run['plan'])}")
+        self.step.setText(str(run['cursor'] + 1))
+        self.step_total.setText(f"/ {len(run['plan'])}")
         role = ROLES[t["role"]]
         pol = t["pol"]+" 偏振"
         if "source_scan" in t:
@@ -717,8 +942,12 @@ class Workspace(QObject):
         for fld,value in zip(self.info,[role,pol,f"{t['angle']:g}°",
                 f"{t['start']:g}–{t['stop']:g} nm",f"{t['step']:g} nm",t["filter"]]):
             fld.setText(value)
-        r.notice.setProperty("confirmed", state == "scanning" and not s.pausing)
+        confirmed = state == "scanning" and not s.pausing
+        self.confirmed.setVisible(confirmed)
+        r.notice.setProperty("confirmed", confirmed)
+        r.notice.style().unpolish(r.notice)
         r.notice.style().polish(r.notice)
+        r.notice.updateGeometry()
         if state=="scanning":
             status = "背景光自动采集 · 保持样品位置" if s.automatic_background else "已确认"+s.before["placement"]
             r.notice.setText(status if not s.pausing else "本条完成后暂停")
@@ -737,12 +966,14 @@ class Workspace(QObject):
         r=self.r
         s=r.session
         completed = not s and bool(self.area.progress.property("manualComplete"))
+        self.stat_titles[1].setText("末点电流" if completed else "实时电流")
         if completed != self.manual_done:
             self.manual_done = completed
             self.progress_heading.setStyleSheet("font-size:14px;color:#008970;" if completed else "")
             self.area.progress.setStyleSheet("QProgressBar::chunk {background:#0ba58d;}" if completed else "")
             self.percent.setVisible(not completed)
             self.finished_count.setVisible(completed)
+            self.progress_done.setVisible(completed)
             self.count.setVisible(not completed)
         if s:
             from measurement.workflow import progress
@@ -752,7 +983,11 @@ class Workspace(QObject):
             self.percent.setText(f"{percent:.1f}%")
             self.progress_heading.setText("总进度")
             r.progress.setValue(int(percent))
-            self.scan_tab.setText(f"扫描计划  {len(s.run['plan'])}")
+            count_text = str(len(s.run["plan"]))
+            self.plan_count.setText(count_text)
+            badge_width = max(28, self.plan_count.fontMetrics().horizontalAdvance(count_text) + 10)
+            self.plan_count.setFixedWidth(badge_width)
+            self.scan_tab.setFixedWidth(72 + badge_width)
             n=s.run['cursor']
             if r.steps.item(n,6):
                 r.steps.item(n,6).setText(f"{s.row['count'] if s.run['selected'][n] else active} / {s.row['count']}")
@@ -762,7 +997,7 @@ class Workspace(QObject):
                 t=s.run["plan"][r.steps.currentRow()]
             elif s.points and s.run["attempts"] and s.run["attempts"][-1]["index"]!=n:
                 t=s.run["plan"][s.run["attempts"][-1]["index"]]
-            self.trace.setText(" ━   "+ROLES[t["role"]]+" · "+t["pol"]+" 偏振")
+            self.trace.setText(ROLES[t["role"]]+" · "+t["pol"]+" 偏振")
             points = self.navigation.run_points
             count = len(points)
             last = points[-1][1] if count else 0
@@ -774,7 +1009,7 @@ class Workspace(QObject):
                 self.area.progress.setValue(100)
             self.percent.setText(f"{max(0,self.area.progress.value())}%")
             reading = self.navigation.readout
-            self.trace.setText(("━   " + reading.title) if reading.title else "")
+            self.trace.setText(reading.title)
             self.display.title.setText("扫描曲线")
             count = target = reading.count
             last, unit = reading.last, reading.unit
@@ -783,6 +1018,8 @@ class Workspace(QObject):
                 self.finished_count.setText(f"{committed:,} / {committed:,} 点")
             else:
                 self.count.setText(f"{count:,} 点" if count else "")
+        self.legend_icon.setVisible(bool(self.trace.text()))
+        self.legend_line.setVisible(bool(self.trace.text()))
         def field(index, value, suffix=""):
             self.stats[index].setText(str(value))
             self.units[index].setText(suffix)
@@ -803,13 +1040,19 @@ class Workspace(QObject):
     def footer(self,outer):
         bottom,row=frame("bottom",True,0,15)
         bottom.setFixedHeight(38)
-        row.setContentsMargins(19,0,19,0)
+        row.setContentsMargins(24,0,24,0)
         self.machine,self.saved,self.clock_label=label(),label(),label()
-        self.machine.setIndent(5)
-        self.clock_label.setIndent(10)
+        row.setSpacing(8)
+        row.addWidget(icon_label("monitor"))
         row.addWidget(self.machine)
         row.addStretch()
+        self.disk_icon = icon_label("disk")
+        row.addWidget(self.disk_icon)
         row.addWidget(self.saved)
+        row.addSpacing(11)
+        row.addWidget(separator(14))
+        row.addSpacing(11)
+        row.addWidget(icon_label("clock"))
         row.addWidget(self.clock_label)
         outer.addWidget(bottom)
 
@@ -817,16 +1060,29 @@ class Workspace(QObject):
         r=self.r
         now=datetime.now()
         self.clock_label.setText(now.strftime("%Y-%m-%d    %H:%M:%S"))
+        self.flask.setVisible(self.r.view.simulated)
         self.source.setText("模拟模式" if self.r.view.simulated else ("待核验" if self.r.station.locked else "仪器模式"))
         from measurement.station import station_status
-        self.machine.setText(station_status(r.station, r.view.simulated))
-        self.machine.setToolTip(self.machine.text())
+        status = station_status(r.station, r.view.simulated)
+        if r.view.simulated:
+            from html import escape
+            parts = [escape(value.strip()) for value in status.split("|")]
+            self.machine.setTextFormat(Qt.RichText)
+            self.machine.setText(parts[0] + "&#160;&#160;&#160;&#160;<span style='color:#ccdaeb'>│</span>" +
+                                 "".join(f"&#160;&#160;&#160;&#160;&#160;<span style='color:#00a38a;font-size:10px'>●</span>&#160;&#160;{v}" for v in parts[1:]))
+        else:
+            self.machine.setTextFormat(Qt.PlainText)
+            self.machine.setText(status)
+        self.machine.setToolTip(status)
         warning = "试测归档待核查" if r.lib.recovery_errors else ""
         self.saved.setText(self.area.message() or ("停止后须核对位置" if r.station.locked else warning))
+        self.disk_icon.setVisible(bool(self.saved.text()))
         self.saved.setToolTip("\n".join(r.lib.recovery_errors))
         directory = str(self.area.directory())
         self.path.setToolTip(directory)
         self.path.setText(directory)
+        self.manual_ready.setVisible("就绪" in self.manual.status.text() and not self.r.busy())
+        self.ready_icon.setVisible(r.start.isEnabled())
         self.ready_text.setText("准备就绪" if r.start.isEnabled() else "待核对")
         busy=self.r.busy()
         self.axis_action.setEnabled(not busy and r.session is None and not self.r.view.refresh_positions)
@@ -836,10 +1092,11 @@ class Workspace(QObject):
         self.sync_navigation(busy)
         for widget in (self.axis,self.auto,self.directory):
             widget.setDisabled(busy)
+        self.elapsed_icon.setVisible(bool(r.session))
         if r.session:
             start=datetime.fromisoformat(r.session.run["started"])
             elapsed=datetime.now(start.tzinfo)-start
-            self.timer_text.setText(str(elapsed).split(".")[0])
+            self.timer_text.setText(str(elapsed).split(".")[0].zfill(8))
         else:
             self.timer_text.clear()
         if not self.active and not r.session:

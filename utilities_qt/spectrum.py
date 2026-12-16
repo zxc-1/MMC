@@ -9,6 +9,7 @@ from matplotlib.image import AxesImage
 from matplotlib.markers import MarkerStyle
 from matplotlib.path import Path
 from matplotlib.ticker import MaxNLocator
+from matplotlib.offsetbox import AnnotationBbox, TextArea, VPacker
 from matplotlib.transforms import IdentityTransform
 
 
@@ -27,6 +28,44 @@ def _chinese_font():
                                   "Noto Sans CJK SC", "SimHei", "SimSun") if name in fonts), None)
 
 
+class ReadingCard(AnnotationBbox):
+    """Keep the coordinate and signal left aligned on either side of the sample."""
+
+    def __init__(self):
+        self.caption = TextArea("", textprops=dict(color="#ccd9e9", fontsize=10))
+        self.reading = TextArea("", textprops=dict(color="white", fontsize=11.6, weight="bold"))
+        box = VPacker(children=[self.caption, self.reading], align="left", sep=6, pad=0)
+        super().__init__(box, (0, 0), boxcoords="offset points", box_alignment=(0, 0),
+                         fontsize=10, bboxprops=dict(boxstyle="round,pad=.96,rounding_size=.5",
+                                                     fc="#192e47", ec="none"), zorder=5)
+        self.set_in_layout(False)
+
+    def get_text(self):
+        return self.caption.get_text() + "\n" + self.reading.get_text()
+
+    def get_bbox_patch(self):
+        return self.patch
+
+    def update_positions(self, renderer):
+        scale = renderer.points_to_pixels(1)
+        pad = 9.6 * scale
+        self.offsetbox.width = max(79 * scale, self.caption.get_window_extent(renderer).width,
+                                   self.reading.get_window_extent(renderer).width)
+        box = self.offsetbox.get_window_extent(renderer)
+        px, py = self.axes.transData.transform(self.xy)
+        bounds = self.axes.figure.bbox
+        x = px + 11 * scale + pad
+        if x + box.width + pad > self.axes.bbox.x1:
+            x = px - 11 * scale - pad - box.width
+        y = py + 9 * scale + pad
+        if y + box.height + pad > bounds.y1:
+            y = py - 9 * scale - pad - box.height
+        x = max(bounds.x0 + pad, min(x, bounds.x1 - box.width - pad))
+        y = max(bounds.y0 + pad, min(y, bounds.y1 - box.height - pad))
+        self.xybox = ((x - px) / scale, (y - py) / scale)
+        super().update_positions(renderer)
+
+
 class Spectrum:
     def __init__(self, canvas):
         self.canvas = canvas
@@ -41,8 +80,8 @@ class Spectrum:
         ax.set_axisbelow(True)
         ax.grid(True, axis="y", color="#e1e9f5", linewidth=.7)
         ax.grid(True, axis="x", color="#dce6f6", linewidth=.7, linestyle=(0, (3, 3)))
-        ax.tick_params(length=0, pad=6, labelsize=9.5, colors="#546c8c")
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=9))
+        ax.tick_params(length=0, pad=6, labelsize=10, colors="#546c8c")
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=12, steps=(1, 2, 2.5, 5, 10)))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
         ax.margins(x=.015, y=.11)
         for edge, spine in ax.spines.items():
@@ -57,7 +96,7 @@ class Spectrum:
                 label.set_alpha(0)
                 caption = ax.annotate(translated, (.5, .5), xycoords=label,
                                       ha="center", va="center", rotation=label.get_rotation(),
-                                      fontfamily=font, fontsize=9, color="#465f80")
+                                      fontfamily=font, fontsize=10, color="#465f80")
                 caption.set_in_layout(False)
         self.shade = None
         self.selected = None
@@ -70,10 +109,8 @@ class Spectrum:
                                     transform=IdentityTransform(), linewidths=[0, 1.6],
                                     edgecolors=["none", "white"], zorder=4)
         ax.add_collection(self.point, autolim=False)
-        self.tooltip = ax.annotate("", (0, 0), textcoords="offset points", xytext=(14, 12),
-                                   color="white", fontsize=10, linespacing=1.7, zorder=5,
-                                   bbox=dict(boxstyle="round,pad=.82", fc="#192e47", ec="none"))
-        self.tooltip.set_in_layout(False)
+        self.tooltip = ReadingCard()
+        ax.add_artist(self.tooltip)
         self._hide()
 
     def clear_shade(self):
@@ -93,7 +130,7 @@ class Spectrum:
         for i, line in enumerate(ax.lines):
             if i == 0:
                 line.set_color(color)
-            line.set_linewidth(1.45)
+            line.set_linewidth(1.75)
             count = len(line.get_xdata())
             line.set_marker("o" if count == 1 or (count < 100 and not reflectance) else "")
             line.set_markersize(6 if count == 1 else 2.8)
@@ -153,17 +190,11 @@ class Spectrum:
         position = position.rstrip("0").rstrip(".")
         if xunit and "." not in position:
             position += ".0"
-        self.tooltip.set_text(f"{position}{xunit}\n{value}{yunit}")
+        caption = f"{position}{xunit}"
+        reading = f"{value}{yunit}"
+        self.tooltip.caption.set_text(caption)
+        self.tooltip.reading.set_text(reading)
         self.tooltip.xy = (x, y)
-        px, py = self.ax.transData.transform((x, y))
-        left = px > self.ax.bbox.x0 + self.ax.bbox.width * .55
-        # Choose the side with more canvas space, including the tick margins.
-        above = py < self.canvas.figure.bbox.height / 2
-        self.tooltip.set_ha("right" if left else "left")
-        self.tooltip.set_va("bottom" if above else "top")
-        # Keep the value next to the point in short report panels.
-        gap = 5 if self.canvas.figure.bbox.height < 2.2 * self.canvas.figure.dpi else 14
-        self.tooltip.set_position((-16 if left else 16, gap if above else -gap))
         for artist in (self.tooltip, self.point, self.guide):
             artist.set_visible(True)
 
