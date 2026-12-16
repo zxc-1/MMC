@@ -137,6 +137,12 @@ class RunTask:
 
     def _finish_stop(self):
         s = self._session
+        if "retest_index" in self._record and s.state == "review":
+            if s.source == "serial":
+                s.disconnect()
+            else:
+                s.cancel.clear()
+            return
         if s.state not in ("stopped", "locked", "stopping", "archived", "fault"):
             try:
                 s.stop()
@@ -198,6 +204,10 @@ class RunTask:
         self._record["state"] = "stopping"
         self._record["events"].append(dict(self._record["events"][-1], message="停止中，正在结束采集"))
         with self._condition:
+            # A completed retest belongs to review even before the next Qt poll.
+            # Do not set the shared station cancellation event after handoff.
+            if self._ended and "retest_index" in self._record and self._session.state == "review":
+                return
             if self._cancel.is_set():
                 return
             self._cancel.set()

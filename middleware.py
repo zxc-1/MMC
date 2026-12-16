@@ -387,6 +387,17 @@ class MotionController:
             # return self._motor_ctrl.is_moving() or pos_detected_moving
         return self._moving
 
+    def validate_target(self, position):
+        """Check configured coordinates without sending commands or changing motion state."""
+        if not math.isfinite(self._steps_per_value) or self._steps_per_value == 0:
+            raise ValueError('Steps-per value has not been set for this axis. This value must be set in the Machine Configuration window.')
+        if not math.isfinite(position):
+            raise ValueError('Invalid axis position')
+        if not self._min_pos <= position <= self._max_pos:
+            side = 'upper' if position > self._max_pos else 'lower'
+            raise ValueError(f'Position is beyond the {side} limit of this {self.short_name()} axis '
+                             f'[{self._min_pos:f} < {position:f} < {self._max_pos:f}].')
+
     def move_to(self, position, block):
         # If we are supposedly moving, check if we actually are.
         if self._moving:
@@ -397,21 +408,9 @@ class MotionController:
             if self._moving:
                 # If we're actually still moving...
                 raise Exception("Already moving!")
+        self.validate_target(position)
         self._moving = True
         log.info('Moving to position:', position, 'with blocking:', block)
-
-        if self._steps_per_value == 0:
-            self._moving = False
-            log.error('Steps-per value has not been set for this axis (%s). This value must be set in the Machine Configuration window.'%(self.short_name()))
-            raise Exception('Steps-per value has not been set for this axis. This value must be set in the Machine Configuration window.')
-        if position > self._max_pos:
-            self._moving = False
-            log.error('Position is beyond the upper limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-            raise Exception('Position is beyond the upper limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-        if position < self._min_pos:
-            self._moving = False
-            log.error('Position is beyond the lower limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
-            raise Exception('Position is beyond the lower limit of this %s axis [%f < %f < %f].'%(self.short_name(), self._min_pos, position, self._max_pos))
 
         if block:
             log.info('Blocking.')

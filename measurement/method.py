@@ -198,13 +198,58 @@ class Library:
         require(item['status']=='draft' and item.get('tested'), "先完成试测和复核")
         plan(item["recipe"])
         require_verified_record(item["recipe"])
+        self._verify_trial(index, item)
         item.update(status="published", published=now())
         self._commit(items)
+
+    def _verify_trial(self, index, item):
+        from measurement.records import open_record
+        trial_id = item["tested"]
+        require(isinstance(trial_id, str) and Path(trial_id).name == trial_id and trial_id != "..",
+                "试测编号无效")
+        try:
+            session = open_record(self, self.root / trial_id / "run.json")
+            run = session.run
+            require(run["trial"] is True and run["state"] == "archived", "试测尚未复核归档")
+            require(type(run["idx"]) is int and run["idx"] == index and run["recipe"] == item["recipe"],
+                    "试测与当前配方版本不一致")
+            session.series()
+        except (ValueError, OSError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ValueError(f"试测 {trial_id} 校验失败，请核对归档或重新试测 · {exc}") from exc
 
     def retire(self, index):
         items = deepcopy(self.items)
         items[index]['status'] = 'retired'
         self._commit(items)
+
+
+def _optics(recipe):
+    if "record" not in recipe:
+        return {}
+    # Ignore unused source rows and repeated scans of the same conditions.
+    return {(r["angle"], r["pol"], r["start"], r["stop"], r["role"]):
+            (*r["axes_deg"], r["polarizer"]) for r in plan(recipe) if r["repeat"] == 1}
+
+
+def _optics_changes(old, current):
+    def value(x, unit):
+        return "未指定" if x is None else str(x).removesuffix(".0") + unit
+
+    def changes(labels, before, after, unit):
+        return [f"{label} {value(a, unit)} → {value(b, unit)}"
+                for label, a, b in zip(labels, before, after) if a != b]
+
+    left = old.get("record", {}).get("slits", (None, None))
+    right = current.get("record", {}).get("slits", (None, None))
+    yield from changes(("入口狭缝", "出口狭缝"), left, right, " mm")
+    before, after = _optics(old), _optics(current)
+    missing = (None, None, None)
+    for key in sorted(before.keys() | after.keys()):
+        diff = changes(("样品轴", "探测器轴", "偏振器"), before.get(key, missing),
+                       after.get(key, missing), "°")
+        if diff:
+            angle, pol, start, stop, role = key
+            yield f"{angle:g}° {pol}态 {start:g}–{stop:g} nm {ROLES[role]}    " + "，".join(diff)
 
 
 def revision_text(items,index):
@@ -217,4 +262,5 @@ def revision_text(items,index):
                 order='分组顺序',roles='光路顺序',repeats='重复次数',settle='稳定时间',delay='点延时',
                 avg='软件平均',instrument_avg='仪表平均',placements='装样要求',low='下限',high='上限')
     changes=[f"{title}    {old[key]} → {current[key]}" for key,title in labels.items() if old[key]!=current[key]]
+    changes.extend(_optics_changes(old, current))
     return f"v{old['version']} → v{current['version']}\n\n"+("\n\n".join(changes) or "条件相同")

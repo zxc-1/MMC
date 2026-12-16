@@ -27,7 +27,7 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
 
 # Sets up the navigation toolbar for the graph.
-from PyQt5.QtWidgets import QLabel, QSizePolicy
+from PyQt5.QtWidgets import QLabel, QSizePolicy, QMenu, QToolButton
 from PyQt5.QtCore import Qt, QSize
 from matplotlib.ticker import MaxNLocator
 
@@ -37,11 +37,68 @@ class NavigationToolbar(NavigationToolbar2QT):
                       if item[0] in ("Home", "Back", "Forward", "Pan", "Zoom", "Save", "Subplots", "Customize"))
 
 
+    def arrange(self):
+        from utilities_qt.appearance import glyph
+        actions = {a.text(): a for a in self.actions()}
+        self.clear()
+        color = "#405b80"
+        self.cursor = self.addAction(glyph("target", "#1d62ed"), "定位读数", self.read)
+        self.cursor.setCheckable(True)
+        self.cursor.setChecked(True)
+        self.pan_tool = actions["Pan"]
+        for key in ("Pan", "Zoom"):
+            self.addAction(actions[key])
+            actions[key].toggled.connect(self.sync_cursor)
+        self.shrink = self.addAction(glyph("minus", color), "缩小", self.zoom_out)
+        self.addAction(actions["Home"])
+        self.divider = self.addSeparator()
+        self.addAction(actions["Save"])
+        more = QToolButton()
+        more.setIcon(glyph("expand", color))
+        more.setToolTip("更多图表操作")
+        more.setPopupMode(QToolButton.InstantPopup)
+        more.setStyleSheet("QToolButton::menu-indicator {image:none;}")
+        menu = QMenu(more)
+        for key in ("Back", "Forward", "Subplots", "Customize"):
+            if key in actions:
+                action = actions[key]
+                action.setText(action.toolTip())
+                menu.addAction(action)
+        more.setMenu(menu)
+        self.more = self.addWidget(more)
+
+    def compact(self, compact):
+        for action in (self.pan_tool, self.shrink, self.divider, self.more):
+            action.setVisible(not compact)
+
+    def sync_cursor(self):
+        self.cursor.setChecked(not self.canvas.axes.get_navigate_mode())
+
+    def read(self):
+        mode = self.canvas.axes.get_navigate_mode()
+        if mode == "PAN":
+            self.pan()
+        elif mode == "ZOOM":
+            self.zoom()
+        self.sync_cursor()
+
+    def zoom_out(self):
+        self.read()
+        self.push_current()
+        ax = self.canvas.axes
+        for limits, setter in ((ax.get_xlim(), ax.set_xlim), (ax.get_ylim(), ax.set_ylim)):
+            a, b = limits
+            pad = (b - a) / 4
+            setter(a - pad, b + pad)
+        self.push_current()
+        self.canvas.draw_idle()
+
+
 class MplCanvas(FigureCanvasQTAgg):
     """Single trace by default. Multi-series overlays are explicit comparisons."""
 
     def __init__(self, parent=None, width=5, height=4, dpi=100, xlabel="Wavelength (nm)", ylabel="Signal (pA)"):
-        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": 1.5})
+        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": .65, "rect": (0, 0, .975, .976)})
         super().__init__(fig)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setMinimumSize(235, 145)
@@ -52,13 +109,18 @@ class MplCanvas(FigureCanvasQTAgg):
         self._points = []
         self._empty = None
         self.toolbar = NavigationToolbar(self, parent, coordinates=False)
-        self.toolbar.setIconSize(QSize(17,17))
+        from utilities_qt.appearance import glyph
+        icons = {"Home":"fit", "Back":"back", "Forward":"forward", "Pan":"pan",
+                 "Zoom":"zoom", "Save":"download", "Subplots":"config", "Customize":"wave"}
+        self.toolbar.setIconSize(QSize(18,18))
         self.toolbar.setMovable(False)
         for action in self.toolbar.actions():
             tip = {"Home":"还原视图", "Back":"后退", "Forward":"前进", "Pan":"平移",
                    "Zoom":"框选缩放", "Save":"保存图片", "Subplots":"图表布局", "Customize":"曲线样式"}
             if action.text() in tip:
                 action.setToolTip(tip[action.text()])
+                action.setIcon(glyph(icons[action.text()], "#304e75"))
+        self.toolbar.arrange()
         self.reset_axes()
         from utilities_qt.spectrum import Spectrum
         self.spectrum = Spectrum(self)
@@ -84,6 +146,11 @@ class MplCanvas(FigureCanvasQTAgg):
         if hasattr(self,"spectrum"):
             self.spectrum.style()
 
+    def rescale_trace(self):
+        self.spectrum.clear_shade()
+        self.axes.relim()
+        self.axes.autoscale()
+
     @property
     def pts(self):
         return self._points
@@ -104,8 +171,7 @@ class MplCanvas(FigureCanvasQTAgg):
             line = self.lines["live"]
             line.set_data(*zip(*points))
             line.set_marker("o" if len(points)==1 else "")
-            self.axes.relim()
-            self.axes.autoscale()
+            self.rescale_trace()
         self.spectrum.refresh()
         self.draw_idle()
 
@@ -122,8 +188,7 @@ class MplCanvas(FigureCanvasQTAgg):
                 line.set_data(xs, ys)
                 line.set_label(title)
                 line.set_marker("o" if len(xs) == 1 else "")
-                self.axes.relim()
-                self.axes.autoscale()
+                self.rescale_trace()
                 self.spectrum.refresh()
                 self.draw_idle()
                 return
@@ -191,6 +256,7 @@ class MeasurementPlot:
         if self.busy():
             raise ValueError("请等待当前扫描或移动结束")
         self.state.borrow(owner)
+        self.canvas.toolbar.compact(owner == "history")
         self._empty_text = self.empty_state.text()
         if index is None:
             layout.addWidget(self.canvas, 1)
@@ -204,6 +270,7 @@ class MeasurementPlot:
 
     def release(self, owner):
         self.state.release(owner)
+        self.canvas.toolbar.compact(False)
         self.plot_layout.insertWidget(1, self.canvas, 1)
         self.header.addWidget(self.canvas.toolbar)
         self.canvas.show()

@@ -8,6 +8,11 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+PYQT_VERSION = '5.15.11'
+PYQT_WHEEL = f'PyQt5-{PYQT_VERSION}-cp38-abi3-win_amd64.whl'
+PYQT_SHA256 = 'bdde598a3bb95022131a5c9ea62e0a96bd6fb28932cc1619fd7ba211531b7517'
+PYQT_URL = ('https://files.pythonhosted.org/packages/56/d5/'
+            '68eb9f3d19ce65df01b6c7b7a577ad3bbc9ab3a5dd3491a4756e71838ec9/' + PYQT_WHEEL)
 WHEELS = {
     'pythonnet-3.0.5-py3-none-any.whl': 'f6702d694d5d5b163c9f3f5cc34e0bed8d6857150237fae411fefb883a656d20',
     'clr_loader-0.2.7.post0-py3-none-any.whl': 'e0b9fcc107d48347a4311a28ffe3ae78c4968edb216ffb6564cb03f7ace0bb47',
@@ -21,16 +26,41 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def replace_pyqt(runtime, wheel, metadata):
+    """Refresh just the desktop bindings in the disposable runtime copy."""
+    if digest(wheel) != PYQT_SHA256:
+        raise ValueError(f'Invalid SHA-256 for {wheel.name}')
+    bindings = {'PyQt5/QtCore.pyd', 'PyQt5/QtGui.pyd', 'PyQt5/QtWidgets.pyd', 'PyQt5/__init__.py'}
+    with ZipFile(wheel) as archive:
+        uic = runtime / 'PyQt5/uic'
+        if uic.is_dir():
+            shutil.rmtree(uic)
+        for folder in runtime.glob('PyQt5-*.dist-info'):
+            shutil.rmtree(folder)
+        for entry in archive.namelist():
+            if entry in bindings or entry.startswith(('PyQt5/uic/', f'PyQt5-{PYQT_VERSION}.dist-info/')):
+                archive.extract(entry, runtime)
+    metadata['PyQt5'].update(version=PYQT_VERSION, sha256=PYQT_SHA256, url=PYQT_URL)
+
+
 def add_bridge(app, wheels):
     runtime = app / 'runtime'
     if not (runtime / 'python312.dll').is_file():
         raise ValueError('Expected Python 3.12 Windows x64')
-    for name, expected in WHEELS.items():
-        if digest(wheels / name) != expected:
-            raise ValueError(f'Invalid SHA-256 for {name}')
     manifest = app / 'runtime.sha256'
     packages = app / 'runtime-packages.json'
     metadata = json.loads(packages.read_bytes())
+    missing = {}
+    for name, checksum in WHEELS.items():
+        package, version, _ = name.split('-', 2)
+        if package in metadata:
+            info = metadata[package]
+            if info.get('version') != version or info.get('sha256') != checksum:
+                raise ValueError(f'Unexpected version or SHA-256 for {package}')
+        elif digest(wheels / name) != checksum:
+            raise ValueError(f'Invalid SHA-256 for {name}')
+        else:
+            missing[name] = checksum
     actual = {p.relative_to(app).as_posix(): digest(p) for p in runtime.rglob('*') if p.is_file()}
     expected = {}
     for line in manifest.read_text(encoding='ascii').splitlines():
@@ -38,7 +68,9 @@ def add_bridge(app, wheels):
         expected[path] = checksum
     if expected != actual:
         raise ValueError('Base runtime does not match its manifest')
-    for name, checksum in WHEELS.items():
+    old_version = metadata['PyQt5']['version']
+    replace_pyqt(runtime, wheels / PYQT_WHEEL, metadata)
+    for name, checksum in missing.items():
         package, version, _ = name.split('-', 2)
         with ZipFile(wheels / name) as archive:
             for entry in archive.namelist():
@@ -62,9 +94,10 @@ def add_bridge(app, wheels):
     manifest.write_text(''.join(f'{digest(p)}  {p.relative_to(app).as_posix()}\n'
                                 for p in sorted(runtime.rglob('*')) if p.is_file()), encoding='ascii')
     packages.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf-8')
+    return old_version
 
 
-def stage(base, wheels, destination):
+def stage(base, wheels, destination, *, launcher=None):
     """Only copy the runtime, launcher and current source, never a user's settings."""
     if destination.exists():
         raise FileExistsError(destination)
@@ -72,18 +105,23 @@ def stage(base, wheels, destination):
         bundle = Path(folder) / 'MMCS'
         app = bundle / 'app'
         app.mkdir(parents=True)
-        launcher = base / 'MMCS.exe'
-        if not launcher.is_file():
-            launcher = base / 'MMC.exe'
-        shutil.copy2(launcher, bundle / 'MMCS.exe')
+        binary = launcher or base / 'MMCS.exe'
+        if launcher is None and not binary.is_file():
+            binary = base / 'MMC.exe'
+        shutil.copy2(binary, bundle / 'MMCS.exe')
         for name in ('runtime', 'licenses', 'launcher'):
-            shutil.copytree(base / 'app' / name, app / name)
+            source = ROOT / 'tools/windows_launcher' if name == 'launcher' and launcher else base / 'app' / name
+            shutil.copytree(source, app / name)
         for name in ('runtime-packages.json', 'runtime.sha256', 'verify_runtime.py'):
             shutil.copy2(base / 'app' / name, app / name)
-        add_bridge(app, wheels)
+        previous = add_bridge(app, wheels)
         runtime_info = (base / 'app/Runtime.txt').read_text(encoding='utf-8').replace('MMC.exe', 'MMCS.exe')
-        (app / 'Runtime.txt').write_text(runtime_info + '\nKST · Python.NET, clr-loader, cffi, pycparser. '
-                                         'See runtime-packages.json for licenses.\n', encoding='utf-8')
+        runtime_info = runtime_info.replace(f'PyQt5 {previous}', f'PyQt5 {PYQT_VERSION}')
+        runtime_info = runtime_info.replace(f'/PyQt5/{previous}/', f'/PyQt5/{PYQT_VERSION}/')
+        if 'KST · Python.NET' not in runtime_info:
+            runtime_info += ('\nKST · Python.NET, clr-loader, cffi, pycparser. '
+                             'See runtime-packages.json for licenses.\n')
+        (app / 'Runtime.txt').write_text(runtime_info, encoding='utf-8')
         for name in ('README.md', 'COPYING', 'log.cfg', 'mmc.py', 'middleware.py'):
             shutil.copy2(ROOT / name, app / name)
         for name in ('drivers', 'measurement', 'utilities', 'utilities_qt'):
@@ -101,5 +139,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ('base', 'wheels', 'destination'):
         parser.add_argument(arg, type=Path)
+    parser.add_argument('--launcher', type=Path, help='Rebuilt launcher from tools/windows_launcher')
     args = parser.parse_args()
-    stage(args.base, args.wheels, args.destination)
+    stage(args.base, args.wheels, args.destination, launcher=args.launcher)

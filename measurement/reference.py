@@ -21,6 +21,18 @@ class Reference:
     operation: int
     channels: tuple = ()
     reference_first: bool = False
+    axis: str = None
+    fixed_position: float = None
+
+    def check_coordinates(self, data):
+        if self.axis is None:  # Legacy numeric reference without acquisition metadata.
+            return
+        require(self.axis == data.get("axis"), "参考轴不一致")
+        position = data.get("fixed_position")
+        if position is not None or self.fixed_position is not None:
+            require(position is not None and self.fixed_position is not None and
+                    isclose(position, self.fixed_position, rel_tol=0, abs_tol=1e-9),
+                    "参考曲线定点位置不一致")
 
     @classmethod
     def simple(cls, data, operation, *, reference_first=False):
@@ -28,7 +40,8 @@ class Reference:
         require(operation in range(4), "请选择参考运算")
         if operation == 1 and not reference_first:
             require(all(y), "参考曲线含零分母")
-        return cls(x, y, operation, reference_first=reference_first)
+        return cls(x, y, operation, reference_first=reference_first,
+                   axis=data.get("axis"), fixed_position=data.get("fixed_position"))
 
     @classmethod
     def dual(cls, sample, reference, sample_id, reference_id):
@@ -39,7 +52,11 @@ class Reference:
         require(all(b), "参考曲线含零分母")
         ratios = tuple(map(truediv, a, b))
         require(all(ratios) and all(map(isfinite, ratios)), "参考比值无效")
-        return cls(x, ratios, 1, (sample_id, reference_id))
+        require(sample.get("axis") == reference.get("axis"), "参考轴不一致")
+        model = cls(x, ratios, 1, (sample_id, reference_id),
+                    axis=sample.get("axis"), fixed_position=sample.get("fixed_position"))
+        model.check_coordinates(reference)
+        return model
 
     def scan(self):
         return ReferenceScan(self)

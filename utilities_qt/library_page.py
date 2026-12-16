@@ -11,7 +11,8 @@ from PyQt5.QtWidgets import (
 from measurement.method import plan, template
 from measurement.filters import segments
 from utilities_qt.editor import RecipeEditor
-from utilities_qt.widgets import bar, label
+from utilities_qt.widgets import bar, dot, label, highlight_name, search_icon
+from utilities_qt.appearance import action_icon
 
 
 STATUS = {"draft": "草稿", "published": "已发布", "retired": "已停用"}
@@ -36,6 +37,7 @@ def field(text, widget):
 def options():
     trigger = QToolButton()
     trigger.setText("•••")
+    trigger.setStyleSheet("color:#506784; font-size:11px;")
     trigger.setToolTip("更多操作")
     trigger.setPopupMode(QToolButton.InstantPopup)
     trigger.setMenu(QMenu(trigger))
@@ -51,7 +53,7 @@ class Angles(QFrame):
         self.items = []
         self.row = QHBoxLayout(self)
         self.row.setSpacing(5)
-        self.row.setContentsMargins(6, 3, 6, 3)
+        self.row.setContentsMargins(11, 3, 6, 3)
         self.add = button("＋ 添加角度", "link")
         self.row.addWidget(self.add)
         self.row.addStretch()
@@ -88,12 +90,13 @@ class Bands(QFrame):
     def __init__(self, rows):
         super().__init__()
         self.setObjectName("bandTable")
+        self.inset = 10
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(1, 1, 1, 1)
         self.grid.setSpacing(0)
         for col, name in enumerate(("序号", "起点 (nm)", "终点 (nm)", "步长 (nm)", "滤片", "点数", "")):
             self.grid.addWidget(label(name, "bandHead"), 0, col)
-            self.grid.setColumnStretch(col, (1, 3, 3, 3, 3, 2, 1)[col])
+            self.grid.setColumnStretch(col, (78, 177, 177, 168, 186, 100, 124)[col])
         self.edits = []
         self.counts = []
         for row in rows:
@@ -104,13 +107,16 @@ class Bands(QFrame):
         self.grid.addWidget(label(f"{index+1:02}", "bandCell"), index+1, 0)
         edits = []
         for col, value in enumerate(row or ("", "", "1", ""), 1):
-            edit = QLineEdit(str(value))
+            text = str(value)
+            if col < 4 and isinstance(value, float) and value.is_integer():
+                text = str(int(value))
+            edit = QLineEdit(text)
             edit.setAccessibleName(f"波段 {index+1} " + ("起点","终点","步长","滤片")[col-1])
             edit.setMinimumWidth(55)
             edit.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             edit.textChanged.connect(self.changed)
             holder = QHBoxLayout()
-            holder.setContentsMargins(7, 6, 7, 6)
+            holder.setContentsMargins(10, self.inset, 10, self.inset)
             holder.addWidget(edit)
             self.grid.addLayout(holder, index+1, col)
             edits.append(edit)
@@ -123,10 +129,20 @@ class Bands(QFrame):
         tools.menu().addAction("上移", lambda: self.move(index, -1)).setEnabled(index > 0)
         tools.menu().addAction("下移", lambda: self.move(index, 1))
         tools.menu().addAction("删除波段", lambda: self.drop(index))
-        self.grid.addWidget(tools, index+1, 6)
+        self.grid.addWidget(tools, index+1, 6, Qt.AlignLeft | Qt.AlignVCenter)
         if row is None:
             edits[0].setFocus()
         self.changed.emit()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        from PyQt5.QtGui import QPainter, QColor
+        painter = QPainter(self)
+        painter.setPen(QColor("#e4eaf3"))
+        for row in range(1, len(self.edits)+1):
+            top = self.grid.cellRect(row, 0).top()
+            painter.drawLine(1, top, self.width()-2, top)
+        painter.end()
 
     def assign_filter(self, fields):
         if fields not in self.edits:
@@ -189,8 +205,8 @@ class InlineEditor(RecipeEditor):
     def _projects(self, recipe):
         self.basic = self._page("基础参数")
         page = self.basic
-        page.setVerticalSpacing(10)
-        page.setContentsMargins(19, 12, 19, 10)
+        page.setVerticalSpacing(19)
+        page.setContentsMargins(24, 20, 24, 12)
         for col in range(6):
             page.setColumnStretch(col, 1)
         self.fields["name"] = QLineEdit(recipe["name"])
@@ -213,6 +229,8 @@ class InlineEditor(RecipeEditor):
         repeats.setRange(1, 1000)
         repeats.setValue(recipe["repeats"])
         basics = bar()
+        basics.setSpacing(20)
+        self.basic.setHorizontalSpacing(20)
         for text, key, width in (("配方名称", "name", 2), ("适用产品", "product", 2),
                                  ("完整测量轮数", "repeats", 1)):
             basics.addLayout(field(text, self.fields[key]), width)
@@ -240,14 +258,14 @@ STYLE = """
 QDialog {background:white;}
 QTabBar::tab:selected {background:white;}
 QFrame#panel {background:white; border:1px solid #d8e1ef; border-radius:7px;}
-QFrame#libraryFooter {background:#f8fafd; border-top:1px solid #e2e8f1;}
+QFrame#libraryFooter {border-bottom-left-radius:7px; border-bottom-right-radius:7px; background:#f8fafd; border-top:1px solid #e2e8f1;}
 QListWidget {background:white; border:0; border-top:1px solid #e2e8f1; outline:none;}
 QListWidget::item {border:0; border-bottom:1px solid #e5eaf1;}
-QListWidget::item:selected {background:#ebf3ff; border-left:3px solid #2563eb;}
+QListWidget::item:selected {background:#eaf3ff; border-left:3px solid #2563eb;}
 QListWidget::item:hover:!selected {background:#f7faff;}
-QLabel#recipeName {color:#12243f; font-size:20px; font-weight:600;}
-QLabel#version {color:#205ce1; background:#edf4ff; border-radius:4px; padding:3px 7px;}
-QLabel#bandHead {color:#526989; background:#f5f8fc; padding:9px; font-size:13px;}
+QLabel#recipeName {color:#15243a; font-size:22px; font-weight:600;}
+QLabel#version {font-size:13px;color:#1d62ed; background:#edf4ff; border-radius:4px; padding:3px 7px;}
+QLabel#bandHead {color:#526989; background:#f6f8fb; padding:9px; font-size:14px;}
 QLabel#bandCell {padding:9px; color:#213858;}
 QFrame#bandTable, QFrame#angles {background:white; border:1px solid #d6e0ef; border-radius:5px;}
 QPushButton#angle, QPushButton#link {
@@ -257,9 +275,9 @@ QPushButton#angle {background:#edf4ff; padding:2px 6px; font-size:13px;}
 QPushButton#link:hover {background:#e7f1ff;}
 QPushButton#link:disabled {color:#8d9bab;}
 QToolButton::menu-indicator {image:none;}
-QPlainTextEdit {background:white; color:#193350; border:1px solid #d6e0ef; padding:5px;}
-QTabBar::tab {background:white; color:#536786; padding:12px 14px; border-bottom:2px solid #e6ebf4;}
-QTabBar::tab:selected {color:#2063ec; border-bottom:2px solid #2063ec; font-weight:600;}
+QPlainTextEdit {font-size:15px; background:white; color:#193350; border:1px solid #d6e0ef; padding:5px;}
+QTabBar::tab {background:white; color:#536786; padding:17px 0; border-bottom:3px solid transparent;}
+QTabBar::tab:selected {color:#1d62ed; border-bottom:3px solid #1d62ed; font-weight:475;}
 """
 
 
@@ -267,7 +285,7 @@ def footer(*widgets):
     frame = QFrame()
     frame.setObjectName("libraryFooter")
     row = bar(*widgets)
-    row.setContentsMargins(18, 13, 18, 13)
+    row.setContentsMargins(26, 20, 26, 20)
     frame.setLayout(row)
     return frame
 
@@ -280,6 +298,7 @@ class LibraryPage(QWidget):
         self.editor = None
         self.dirty = False
         self.setStyleSheet(STYLE)
+        self.compact = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
@@ -293,39 +312,77 @@ class LibraryPage(QWidget):
         self.setup_editor()
         self.refresh()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        compact = self.height() < 750
+        if compact != self.compact:
+            self.compact = compact
+            self.setStyleSheet(STYLE + ("""
+                QLineEdit, QComboBox, QSpinBox { min-height:22px; padding:2px 6px; }
+                QPushButton { min-height:20px; }
+                QTabBar::tab { padding:7px 12px; }
+            """ if compact else """
+                QLineEdit, QComboBox, QSpinBox { min-height:32px; }
+                QPushButton { min-height:28px; }
+            """))
+            self._fit_editor()
+
+    def _fit_editor(self):
+        if self.editor:
+            grid = self.editor.basic
+            grid.setVerticalSpacing(7 if self.compact else 20)
+            self.editor.angles.setFixedHeight(34 if self.compact else 40)
+            inset = 6 if self.compact else 26
+            grid.setContentsMargins(26, inset if self.compact else inset - 1, 26, inset)
+            bands = self.editor.bands
+            bands.inset = 4 if self.compact else 10
+            for row in range(1, len(bands.edits)+1):
+                for col in range(1,5):
+                    bands.grid.itemAtPosition(row,col).layout().setContentsMargins(
+                        10, bands.inset, 10, bands.inset)
+
     def setup_list(self):
         box = QVBoxLayout(self.left)
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(0)
-        self.new_button = button("＋ 新建配方", "primary")
+        self.new_button = button("新建配方", "primary")
+        action_icon(self.new_button, "plus", "#ffffff")
+        self.new_button.setFixedWidth(112)
         self.new_button.clicked.connect(lambda: self.create(True))
         self.import_button = button("导入记录", "link")
         self.import_button.setToolTip("从 TXTC / TXT 测试记录创建配方草稿")
         self.import_button.clicked.connect(self.import_record)
         head = bar(label("配方库", "heading"), None, self.import_button, self.new_button)
-        head.setContentsMargins(18, 18, 18, 14)
+        head.setContentsMargins(21, 21, 21, 16)
         box.addLayout(head)
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索配方或适用产品")
         self.search.setClearButtonEnabled(True)
+        search_icon(self.search)
         self.status = QComboBox()
+        self.status.setFixedWidth(110)
+        self.status.setStyleSheet("QComboBox {padding:3px 1px 3px 13px; font-size:14px;}"
+                                  "QComboBox::drop-down {width:30px;}")
         self.status.addItem("全部状态", None)
         for state, text in STATUS.items():
             self.status.addItem(text, state)
         self.search.textChanged.connect(self.refresh)
         self.status.currentIndexChanged.connect(self.refresh)
         controls = bar(self.search, self.status)
-        controls.setContentsMargins(18, 0, 18, 14)
+        controls.setContentsMargins(21, 0, 21, 18)
         box.addLayout(controls)
         self.list = QListWidget()
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setResizeMode(QListWidget.Adjust)
         self.list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         self.list.currentRowChanged.connect(self.selected)
         box.addWidget(self.list, 1)
         self.total = label("", "hint")
         self.compare = button("版本对比", "link")
+        action_icon(self.compare, "compare", "#1d62ed")
         self.compare.clicked.connect(lambda: self.perform(self.recipe.compare_versions))
-        box.addWidget(footer(self.total, None, self.compare))
+        from utilities_qt.workbench import icon_label
+        box.addWidget(footer(icon_label("layers", "#38506c"), self.total, None, self.compare))
 
     def setup_editor(self):
         self.box = QVBoxLayout(self.right)
@@ -336,13 +393,16 @@ class LibraryPage(QWidget):
         self.title.setMinimumWidth(45)
         self.version = label("", "version")
         self.state = label()
+        for badge in (self.version, self.state):
+            badge.setFixedHeight(22)
+            badge.setAlignment(Qt.AlignCenter)
         self.copy_button = button("复制修订")
         self.copy_button.clicked.connect(lambda: self.create(False))
         more = options()
         self.retire_action = more.menu().addAction("停用配方", lambda: self.perform(self.recipe.retire))
         self.cancel_action = more.menu().addAction("取消编辑", self.cancel)
         head = bar(self.title, self.version, self.state, None, self.copy_button, more)
-        head.setContentsMargins(20, 16, 18, 12)
+        head.setContentsMargins(25, 19, 21, 19)
         self.box.addLayout(head)
         self.empty = label("暂无匹配的配方", "hint")
         self.empty.setAlignment(Qt.AlignCenter)
@@ -356,8 +416,17 @@ class LibraryPage(QWidget):
         self.trial_button.clicked.connect(self.trial)
         self.publish_button = button("发布配方", "primary")
         self.publish_button.clicked.connect(lambda: self.perform(self.recipe.publish))
-        buttons = footer(self.summary, self.save_button, self.trial_button, self.publish_button)
-        buttons.layout().setStretch(0, 1)
+        for control, icon in ((self.save_button,"save"), (self.copy_button,"copy"),
+                              (self.trial_button,"start"), (self.publish_button,"send")):
+            action_icon(control, icon, "#ffffff" if control is self.publish_button else "#2c405b")
+        from utilities_qt.workbench import icon_label
+        buttons = footer(icon_label("summary", "#38506c", 18), self.summary, self.save_button, self.trial_button, self.publish_button)
+        buttons.layout().setStretch(1, 1)
+        buttons.layout().setSpacing(12)
+        self.trial_button.setStyleSheet("QPushButton:enabled {background:#edf4ff; color:#1d62ed; border-color:#cadaff;}")
+        action_icon(self.trial_button, "start", "#1d62ed")
+        for action in (self.save_button, self.trial_button, self.publish_button, self.copy_button):
+            action.setFixedWidth(112)
         self.box.addWidget(buttons)
 
     def refresh(self):
@@ -380,20 +449,20 @@ class LibraryPage(QWidget):
                 active = self.list.count()
             item = QListWidgetItem()
             item.setData(Qt.UserRole, index)
-            item.setSizeHint(QSize(0, 78))
+            item.setSizeHint(QSize(0, 87))
             self.list.addItem(item)
             card = QWidget()
             card.setAttribute(Qt.WA_TransparentForMouseEvents)
             lines = QVBoxLayout(card)
-            lines.setContentsMargins(18, 12, 16, 12)
-            name = label(r["name"])
+            lines.setContentsMargins(21, 13, 21, 12)
+            lines.setSpacing(1)
+            name = label(r["name"], "listName")
             name.setToolTip(r["name"])
             name.setMinimumWidth(40)
-            name.setStyleSheet("font-weight:600;")
             state = entry["status"]
-            badge = label("●  " + STATUS[state])
-            badge.setStyleSheet(f"font-size:12px; color:{COLORS[state]};")
-            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, badge))
+            badge = label(STATUS[state])
+            badge.setStyleSheet(f"font-size:14px; color:{COLORS[state]};")
+            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, dot(COLORS[state]), badge))
             angles = "、".join(f"{a:g}°" for a in r["angles"])
             try:
                 count = f"{len(plan(r))} 条扫描"
@@ -409,6 +478,7 @@ class LibraryPage(QWidget):
         self.selected(self.list.currentRow())
 
     def selected(self, row):
+        highlight_name(self.list, row)
         if self.dirty:
             return
         self.index = self.list.item(row).data(Qt.UserRole) if row >= 0 else None
@@ -448,8 +518,10 @@ class LibraryPage(QWidget):
             return
         self.version.setText(f"v{data['version']}")
         self.state.setText("编辑中" if self.dirty else STATUS[state])
-        self.state.setStyleSheet(f"font-size:13px; color:{COLORS[state]}; padding:3px 7px;")
+        background = {"draft":"#fff2df", "published":"#dcf6ed", "retired":"#eef3f9"}[state]
+        self.state.setStyleSheet(f"font-size:13px; color:{COLORS[state]}; background:{background}; padding:3px 7px; border-radius:4px;")
         self.editor = InlineEditor(data, self.right, embedded=True)
+        self._fit_editor()
         editable = state == "draft" and not tested
         for i in range(3):
             self.editor.tabs.widget(i).widget().setEnabled(editable)

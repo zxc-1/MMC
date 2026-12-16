@@ -24,7 +24,17 @@
 
 """Single MMC entry point and Qt main window."""
 
+import faulthandler
+import sys
 
+# The Windows launcher captures stderr. Imports themselves can fail in native code.
+if sys.stderr is not None:
+    faulthandler.enable()
+
+if __name__ == '__main__' and len(sys.argv) == 3 and sys.argv[1] == '--port-probe':
+    from utilities.port_probe import main as probe_ports
+    probe_ports(sys.argv[2])
+    raise SystemExit(0)
 
 from PyQt5 import QtCore
 from utilities import log
@@ -42,13 +52,9 @@ from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMainWindow, QMessageBox, QPushButton
 from PyQt5.QtCore import pyqtSignal, QEvent, QTimer, QPropertyAnimation, QEasingCurve
 from PyQt5 import uic
-import sys
 import os
-import faulthandler
 import subprocess
 from pathlib import Path
-if sys.stderr is not None:
-    faulthandler.enable()
 
 # Obtains the executable directory (as exeDir) and the application directory (as appDir) for future use.
 try:
@@ -115,6 +121,8 @@ class MMC_Main(QMainWindow, ScanEvents):
 
     # Constructor
     def __init__(self, application, uiresource=None, *, recipe_root=None):
+        from utilities_qt.typography import configure
+        configure(application)
         super().__init__()
         self.application = application
         self.recipe_root = recipe_root or Path(appDir) / 'MMC-Station'
@@ -321,7 +329,9 @@ class MMC_Main(QMainWindow, ScanEvents):
         if connection is not None and not self.runtime.link.failed(connection):
             return
         self.dmw.dum_checkbox.setEnabled(True)
-        self.device_timer.start(10000)
+        if (not self.discovery_error and not mw.ports_finder.apt_error
+                and not self.dmw.dum_checkbox.isChecked()):
+            self.device_timer.start(10000)
         self._connect_devices_progress_anim(0)
         self.dmw.cancel_button.setEnabled(False)
         self.dmw.acc_button.setEnabled(True)

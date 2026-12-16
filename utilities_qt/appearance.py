@@ -1,8 +1,12 @@
 """Presentation of the original Designer forms. No instrument access here."""
+from pathlib import Path
+from functools import lru_cache
+
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
                              QPushButton, QSizePolicy, QSpinBox, QDoubleSpinBox)
+from utilities_qt.typography import font_rule
 
 
 STYLE = """
@@ -103,33 +107,58 @@ QLabel#axisCaption {font-size:12px; color:#536c80;}
 """
 
 
-def glyph(shape, color="#ffffff"):
-    """Small line icons drawn using Qt on all platforms."""
-    paths = {
-        "history": [[(3,10),(4,6),(9,3),(16,4),(21,9),(20,16),(15,21),(8,20),(5,17)],
-                    [(1,5),(3,10),(8,9)],[(12,6),(12,12),(16,14)]],
-        "stop": [[(5,5),(19,5),(19,19),(5,19),(5,5)]],
-        "wave": [[(1,15),(5,15),(8,4),(11,20),(15,8),(18,15),(23,15)]],
-        "home": [[(2,11),(12,3),(22,11)],[(5,9),(5,21),(10,21),(10,14),(14,14),(14,21),(19,21),(19,9)]],
-        "start": [[(6,4),(20,12),(6,20),(6,4)]],
-        "folder": [[(2,6),(9,6),(12,9),(22,9),(22,20),(2,20),(2,6)]],
-        "config": [[(3,6),(9,6)],[(13,6),(21,6)],[(9,4),(13,4),(13,8),(9,8),(9,4)],
-                   [(3,17),(13,17)],[(17,17),(21,17)],[(13,15),(17,15),(17,19),(13,19),(13,15)]],
-    }
-    pix = QPixmap(48,48)
-    pix.fill(Qt.transparent)
-    painter = QPainter(pix)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.scale(2,2)
-    painter.setPen(QPen(QColor(color),1.8,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
-    if shape=="stop":
-        painter.fillRect(5,5,14,14,QColor(color))
-    else:
-        for path in paths[shape]:
-            for a,b in zip(path,path[1:]):
-                painter.drawLine(*a,*b)
+ART = Path(__file__).resolve().parents[1] / "res" / "workspace"
+
+
+@lru_cache(maxsize=192)
+def _tinted(shape, color, gap):
+    """Color the transparent 2x symbol without stretching its strokes."""
+    mask = QPixmap(str(ART / (shape + ".png")))
+    if mask.isNull():
+        raise FileNotFoundError(ART / (shape + ".png"))
+    image = QPixmap(mask.width()+2*gap, mask.height())
+    image.fill(Qt.transparent)
+    painter = QPainter(image)
+    painter.drawPixmap(0, 0, mask)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(image.rect(), QColor(color))
     painter.end()
-    return QIcon(pix)
+    return image
+
+
+def glyph(shape, color="#ffffff", gap=0):
+    if shape in ("back", "forward", "backward"):
+        icon = QPixmap(36,36)
+        icon.fill(Qt.transparent)
+        painter = QPainter(icon)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(QColor(color), 2.6, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        tip, end = (29,7) if shape == "forward" else (7,29)
+        painter.drawLine(tip,18,end,18)
+        painter.drawLine(tip,18,18,7)
+        painter.drawLine(tip,18,18,29)
+        painter.end()
+        return QIcon(icon)
+    pix = _tinted(shape, color, gap)
+    icon = QIcon(pix)
+    icon.addPixmap(pix, QIcon.Active)
+    icon.addPixmap(_tinted(shape, "#90a3bc", gap), QIcon.Disabled)
+    return icon
+
+
+def action_icon(button, name, color="#2c405b", gap=5):
+    """Qt adds two pixels between an icon and its caption."""
+    size = _tinted(name, color, gap).size()
+    button.setIcon(glyph(name, color, gap))
+    button.setIconSize(QSize(size.width()//2, size.height()//2))
+
+
+def artwork(name):
+    pix = QPixmap(str(ART / (name + ".png")))
+    if pix.isNull():
+        raise FileNotFoundError(ART / (name + ".png"))
+    pix.setDevicePixelRatio(2)
+    return pix
 
 
 def fit(button, title):
@@ -142,7 +171,7 @@ def fit(button, title):
 
 def device_manager(w):
     d=w.dmw
-    d.setStyleSheet(STYLE)
+    d.setStyleSheet(font_rule() + STYLE)
     d.label_3.setPixmap(glyph("wave","#09699a").pixmap(36,36))
     d.label_4.setObjectName("deviceTitle")
     d.label_4.setText("MMC   设备管理器")
@@ -201,7 +230,7 @@ def command_bar(w):
 
 
 def main_window(w):
-    w.setStyleSheet(STYLE)
+    w.setStyleSheet(font_rule() + STYLE)
     for item in (w.begin_scan_top,w.stop_scan_button,w.stop_scan_button_3,w.stop_scan_button_4):
         item.hide()
     w.verticalLayout_6.setContentsMargins(12,9,12,0)

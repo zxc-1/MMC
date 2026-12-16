@@ -161,3 +161,24 @@ mmc.MMC_Main=Probe
 with patch.object(mmc.QtCore.QStandardPaths,'writableLocation',return_value=str(root)),      patch.object(mmc.os.path,'expanduser',return_value=str(root)),      patch('serial.tools.list_ports.comports',return_value=[]),      patch('serial.Serial',side_effect=AssertionError('unexpected hardware')):
     sys.exit(mmc.main())
 """
+
+
+class StartupDiagnostics(unittest.TestCase):
+    def test_fault_logging_is_active_before_desktop_imports(self):
+        # A native crash during Qt or matplotlib import cannot be caught by main().
+        script = """
+import faulthandler, sys
+faulthandler.disable()
+class Probe:
+    def find_spec(self, name, path, target=None):
+        if name == "PyQt5":
+            print("fault logging", faulthandler.is_enabled())
+            raise SystemExit(0)
+sys.meta_path.insert(0, Probe())
+import mmc
+"""
+        test = subprocess.run([sys.executable, "-B", "-c", script],
+                              cwd=Path(__file__).resolve().parents[1], timeout=15,
+                              capture_output=True, text=True)
+        self.assertEqual(test.returncode, 0, test.stderr)
+        self.assertIn("fault logging True", test.stdout)

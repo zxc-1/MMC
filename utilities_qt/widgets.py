@@ -1,12 +1,176 @@
 """Common Qt widgets and styling for the MMC window."""
 import sys
-from PyQt5.QtCore import Qt, QUrl
-from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import (QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QMessageBox, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView)
+from PyQt5.QtCore import Qt, QUrl, QSize, QRect, QEvent, QObject
+from PyQt5.QtGui import QColor, QDesktopServices, QPalette
+from PyQt5.QtWidgets import (QApplication, QDoubleSpinBox, QWidget, QVBoxLayout, QHBoxLayout, QLabel,
+    QMessageBox, QStyledItemDelegate, QStyleOptionViewItem, QStyle,
+    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView)
 from measurement.method import require
 
 _app=None
+
+
+class PositionSpinBox(QDoubleSpinBox):
+    """Keep the instrument's precision while shortening the displayed fraction."""
+
+    def setUnit(self, unit):
+        if not hasattr(self, "_unit"):
+            self._unit = QLabel(self)
+            self._unit.setAttribute(Qt.WA_TransparentForMouseEvents)
+            self._unit.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            self._unit.setStyleSheet("color:#566e8e; font-size:14px; padding:0;")
+        self._unit.setText(unit)
+        self.setAccessibleDescription(unit)
+        self._positionUnit()
+
+    def text(self):
+        text = super().text()
+        return f"{text} {self._unit.text()}" if hasattr(self, "_unit") else text
+
+    def _positionUnit(self):
+        width = self._unit.sizeHint().width()
+        self.lineEdit().setTextMargins(0, 0, width + 4, 0)
+        self._unit.setGeometry(self.width()-width-12, 0, width, self.height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_unit"):
+            self._positionUnit()
+
+    def textFromValue(self, value):
+        text = super().textFromValue(value)
+        whole, separator, digits = text.partition(self.locale().decimalPoint())
+        if len(digits) <= 3:
+            return text
+        return whole + separator + digits[:3] + digits[3:].rstrip(self.locale().zeroDigit())
+
+
+class ColumnLayout(QObject):
+    """Scale the design's column starts with the table, reserving room for a scrollbar."""
+
+    def __init__(self, table, starts):
+        super().__init__(table)
+        self.starts = starts
+        header = table.horizontalHeader()
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setMinimumSectionSize(48)
+        header.setStyleSheet("QHeaderView::section {padding:0 2px 2px 21px; font-weight:450;}")
+        header.setSectionResizeMode(QHeaderView.Fixed)
+        header.sectionCountChanged.connect(self.fit)
+        table.viewport().installEventFilter(self)
+        table.setProperty("aligned", True)
+        table.setItemDelegate(RecordDelegate(table))
+        self.fit()
+
+    def eventFilter(self, widget, event):
+        if event.type() in (QEvent.Resize, QEvent.Show):
+            self.fit()
+        return False
+
+    def fit(self):
+        table = self.parent()
+        count = table.columnCount()
+        width = table.viewport().width()
+        if count != len(self.starts):
+            # The UV comparison adds four fields. Preserve readable precision.
+            sizes = [max(110, width // max(count, 1))] * count
+        else:
+            edges = [round(x * table.width() / 1064) for x in self.starts] + [width]
+            sizes = [b - a for a, b in zip(edges, edges[1:])]
+        for col, size in enumerate(sizes):
+            table.setColumnWidth(col, max(48, size))
+
+
+class RecordDelegate(QStyledItemDelegate):
+    """Format numeric labels for display without changing editable or stored data."""
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
+        if index.column() == 0:
+            if option.text.isdigit():
+                option.text = option.text.zfill(2)
+            if option.state & QStyle.State_Selected:
+                option.font.setBold(True)
+                option.palette.setColor(QPalette.HighlightedText, QColor("#1d62ed"))
+        if index.column() == 5 and index.data(Qt.ForegroundRole):
+            option.palette.setBrush(QPalette.HighlightedText, index.data(Qt.ForegroundRole))
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        if index.column() == 0 and option.state & QStyle.State_Selected:
+            rect = QRect(option.rect)
+            rect.setWidth(3)
+            painter.fillRect(rect, QColor("#1d62ed"))
+
+
+class ScanNameDelegate(RecordDelegate):
+    """Decorate record names without changing their editable values."""
+
+    def __init__(self, table):
+        super().__init__(table)
+        from utilities_qt.appearance import glyph
+        self.normal = glyph("record", "#15243a")
+        self.selected = glyph("record", "#1d62ed")
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = str(index.data())
+        option.icon = self.selected if option.state & QStyle.State_Selected else self.normal
+        option.features |= QStyleOptionViewItem.HasDecoration
+        option.decorationSize = QSize(16,16)
+
+
+class PolarizationDelegate(RecordDelegate):
+    """Keep the original S/P values available for sorting and filtering."""
+    def paint(self, painter, option, index):
+        text = index.data()
+        if text not in ("S", "P"):
+            return super().paint(painter, option, index)
+        opts = QStyleOptionViewItem(option)
+        self.initStyleOption(opts, index)
+        opts.text = ""
+        option.widget.style().drawControl(QStyle.CE_ItemViewItem, opts, painter, option.widget)
+        painter.save()
+        painter.setRenderHint(painter.Antialiasing)
+        badge = QRect(option.rect)
+        badge.setSize(badge.size().boundedTo(QSize(23, 23)))
+        badge.moveCenter(option.rect.center())
+        badge.moveLeft(option.rect.left() + min(21, (option.rect.width() - badge.width()) // 2))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#edf4ff" if text == "S" else "#def6f0"))
+        painter.drawRoundedRect(badge, 5, 5)
+        painter.setPen(QColor("#2165ff" if text == "S" else "#008970"))
+        painter.drawText(badge, Qt.AlignCenter, text)
+        painter.restore()
+
+
+class StatusDelegate(RecordDelegate):
+    """Draw success only for committed, verified or valid records."""
+    def __init__(self, table):
+        super().__init__(table)
+        from utilities_qt.appearance import glyph
+        self.check = glyph("check", "#008970")
+        self.active = glyph("pulse", "#1d62ed")
+        self.waiting = glyph("circle", "#758aa7")
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        if option.text in ("已核验", "已保存", "有效"):
+            option.icon = self.check
+            color = QColor("#008970")
+        elif option.text == "采集中":
+            option.icon = self.active
+            color = QColor("#1d62ed")
+        elif option.text == "待测":
+            option.icon = self.waiting
+            color = QColor("#758aa7")
+        else:
+            return
+        option.decorationSize = QSize(16, 16)
+        option.features |= QStyleOptionViewItem.HasDecoration
+        option.palette.setColor(QPalette.Text, color)
+        option.palette.setColor(QPalette.HighlightedText, color)
 
 
 def app_instance():
@@ -33,6 +197,29 @@ def bar(*items):
         else:
             box.addWidget(i)
     return box
+
+
+def highlight_name(view, current):
+    """List rows contain embedded labels, so they need the selection color too."""
+    for i in range(view.count()):
+        card = view.itemWidget(view.item(i))
+        if card is not None:
+            name = card.findChild(QLabel, "listName")
+            if name:
+                color = "#1d62ed" if i == current else "#15243a"
+                name.setStyleSheet(f"color:{color}; font-weight:600; font-size:16px;")
+
+
+def dot(color):
+    indicator = label()
+    indicator.setFixedSize(7, 7)
+    indicator.setStyleSheet(f"border-radius:3px; background:{color};")
+    return indicator
+
+
+def search_icon(edit):
+    from utilities_qt.appearance import glyph
+    edit.addAction(glyph("search", "#526887"), edit.LeadingPosition)
 
 
 def panel():

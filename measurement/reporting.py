@@ -1,6 +1,7 @@
 """Export one frozen run to an independent, offline MMC-Reflectance report."""
 from utilities.scan_files import publish_csv
 from measurement.quality import reflectance
+import json
 import math
 import re
 import tempfile
@@ -84,17 +85,18 @@ def _payload(run, series):
         kind += " · 试测"
     trace = _one_line(f"{kind} · Run {run['id']} · {r['name']} v{r['version']}")
     sample, size, machine = (_one_line(run[k]) for k in ("sample", "size", "machine"))
-    title = "_".join((date, machine, sample, size))
+    identity = (date, machine, sample, size)
+    title = "_".join(identity)
     angles = "&".join(_plain(a)+"°" for a in sorted(r["angles"]))
     short = re.sub(r'[<>:"/\\|?*]', "_", f"{title}_{angles}")[:95].rstrip(". ")
     operation = _one_line(f"操作员 {run['operator']} · 批次 {run.get('batch') or '未填'}")
-    lines = ["# " + trace, "# " + operation]
+    lines = ["# " + trace, "# " + operation, "# MMC Identity " + json.dumps(identity, ensure_ascii=True)]
     scans, sections = [], defaultdict(list)
     for i, (step, points, chosen) in enumerate(zip(run["plan"], series, selected)):
         scan = {key:step[key] for key in ("angle", "repeat", "pol", "band", "role")}
-        start, stop = r["bands"][scan["band"]][:2]
+        start, stop, delta = r["bands"][scan["band"]][:3]
         raw = (f"Scan{i+1}  {scan['pol']}态  {_plain(start)}-{_plain(stop)} nm  "
-               f"{ROLE[scan['role']]}")
+               f"{ROLE[scan['role']]}  步长 {_plain(delta)} nm")
         scan.update(name=f"{stamp}_det-0_{i}.csv", raw=raw, points=points,
                     attempt=chosen["id"], sha256=chosen["sha256"])
         scans.append(scan)

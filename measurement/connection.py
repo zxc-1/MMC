@@ -40,7 +40,7 @@ class DeviceConnection:
     def cancel(self):
         self.cancelled.set()
         if self.profile is not None:
-            self.station.cancel.set()
+            self.station.request_cancel("connect")
 
     def _check(self):
         if self.cancelled.is_set():

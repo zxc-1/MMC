@@ -220,12 +220,32 @@ class OriginalPort:
         code = "SRA" if key == "theta2theta" else CODES[key]
         return getattr(self.motors, AXES[code][2])
 
+    def _preposition(self, cmd):
+        return 0 if "KST" in self._motor(cmd.axis).short_name() else cmd.args[0] * .85
+
+    def _check_targets(self, cmd):
+        # The engine has already validated a monotone grid reaching both limits.
+        targets = cmd.args if cmd.op == "MOVE" else (self._preposition(cmd), *cmd.args[:2])
+        axes = [(self._motor(cmd.axis), 1)]
+        if cmd.axis == "theta2theta":
+            axes.append((self._motor("detector"), 2))
+        for motor, scale in axes:
+            validate = getattr(motor, "validate_target", None)
+            if validate is not None:
+                for value in targets:
+                    try:
+                        validate(scale * value)
+                    except ValueError as exc:
+                        raise ValueError(f"Line {cmd.line} · {exc}") from exc
+
     def preflight(self, commands, check):
         for cmd in commands:
             check()
             if cmd.axis and (self._motor(cmd.axis) is None or
                              cmd.axis == "theta2theta" and self._motor("detector") is None):
                 raise ValueError(f"Line {cmd.line} · No axis assigned for {CODES[cmd.axis]}")
+            if cmd.op in ("RUN", "MOVE"):
+                self._check_targets(cmd)
             if cmd.op == "RUN":
                 detectors = self.motors.detectors
                 if not detectors or not 0 <= self.settings.which <= len(detectors):
@@ -261,13 +281,16 @@ class OriginalPort:
         if self.queued:
             self.events.controls(CODES[command.axis], command.args)
         self.events.status("PREPARING")
+        get_offset = getattr(self.motor, "get_offset", None)
+        self.offset = get_offset() if get_offset else (self.settings.offset if command.axis == "wave" else 0)
         metadata = dict(tstamp=dt.datetime.now(), steps_per_value=self.motor.get_steps_per_value(),
-                        mm_per_nm=0, lam_0=self.settings.offset, scan_id=self.job.number,
+                        mm_per_nm=0, lam_0=self.offset, scan_id=self.job.number,
+                        axis=command.axis, fixed_position=command.args[0] if command.fixed else None,
                         **coordinates(command.axis, command.fixed))
         self.output = self.stack.enter_context(ScanOutput())
         self.output.prepare(metadata, self.detectors, self.settings, command.directory)
         self.events.status("ZEROING")
-        self._position(0 if 'KST' in self.motor.short_name() else command.args[0] * .85)
+        self._position(self._preposition(command))
         self.events.status("HOLDING")
         self.job.cancelled.wait(self.settings.hold + self.settings.delay)
         self.job._check()
@@ -290,7 +313,7 @@ class OriginalPort:
             self.job._check()
             if not math.isfinite(signal):
                 raise ValueError(f"Invalid detector reading at point {index}")
-            self.output.point(channel, pos, self.settings.offset, x, signal, angle)
+            self.output.point(channel, pos, self.offset, x, signal, angle)
             self.events.point(self.which, self.job.number, channel, x, signal)
             pct = ((index - 1) * count + j + 1) / (self.total * count)
             self.events.progress(int(pct*100), (time.monotonic() - self.began) * (1/pct-1))

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from measurement.traces import TraceStore
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QHeaderView,
                              QMessageBox, QTableWidget, QTableWidgetItem)
 
@@ -131,7 +132,9 @@ class DataTableWidget(QTableWidget):
 
     def mark_saved(self, key):
         self.store.mark_saved(key)
-        self.item(self.store.keys.index(key),7).setText("已保存")
+        cell = self.item(self.store.keys.index(key), 7)
+        cell.setText("已保存")
+        cell.setForeground(QColor("#008970"))
 
     def focus_trace(self, key):
         self.store.focus(key)
@@ -153,8 +156,16 @@ class DataTableWidget(QTableWidget):
             xs = self.store.records[key]["x"]
             values = [xs[0], xs[-1], xs[1]-xs[0] if len(xs)>1 else None] if len(xs) else [None]*3
             self.item(row,5).setText(str(len(xs)))
+            wavelength = self.store.metadata[key].get("x_unit") == "nm"
             for col, value in enumerate(values, 2):
-                self.item(row, col).setText("—" if value is None else str(round(float(value), 6)))
+                text = "—"
+                if value is not None:
+                    number = float(value)
+                    if wavelength and not 0 < abs(number) < .001:
+                        text = f"{number:.3f}"
+                    else:
+                        text = str(round(number, 6))
+                self.item(row, col).setText(text)
         self.updatePlots(det_idx)
 
     def updatePlots(self, det_idx):
