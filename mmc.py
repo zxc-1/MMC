@@ -24,7 +24,12 @@
 
 """Single MMC entry point and Qt main window."""
 
+import faulthandler
+import sys
 
+# The Windows launcher captures stderr. Imports themselves can fail in native code.
+if sys.stderr is not None:
+    faulthandler.enable()
 
 from PyQt5 import QtCore
 from utilities import log
@@ -42,13 +47,9 @@ from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMainWindow, QMessageBox, QPushButton
 from PyQt5.QtCore import pyqtSignal, QEvent, QTimer, QPropertyAnimation, QEasingCurve
 from PyQt5 import uic
-import sys
 import os
-import faulthandler
 import subprocess
 from pathlib import Path
-if sys.stderr is not None:
-    faulthandler.enable()
 
 # Obtains the executable directory (as exeDir) and the application directory (as appDir) for future use.
 try:
