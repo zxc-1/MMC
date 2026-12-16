@@ -141,6 +141,36 @@ class TestHardware(TestCase):
         self.assertFalse(any(x.startswith((b"*RST",b"+",b"-")) for _,x in self.log))
         self.assertTrue(all(self.serials[k].closed for k in self.serials if self.p["ports"][k] in self.connections))
 
+    def test_averaging_filter_status_preserves_current(self):
+        for status in (b"+000", b"+002", b"2"):
+            with self.subTest(status=status):
+                reading = b"-2.50E-12A,+001.4," + status + b"\r\n"
+                self.assertAlmostEqual(self.parse_current(reading), -2.5)
+
+    def test_scan_with_meter_averaging_returns_both_points(self):
+        bench = self.open_bench()
+        self.serials["meter"].responses[b"READ?"] = b"+2.100E-12A,+001.4,+002\r\n"
+        points = list(bench.scan(self.rows[0], self.r))
+        self.assertLess(self.log.index(("meter", b"AVER ON")), self.log.index(("meter", b"READ?")))
+        self.assertEqual([x for x, _ in points], [130, 131])
+        for _, current in points:
+            self.assertAlmostEqual(current, 2.1)
+
+    def test_filter_does_not_mask_other_status_bits(self):
+        for bit in range(16):
+            if bit == 1:
+                continue
+            for status in (1 << bit, (1 << bit) | 2):
+                with self.subTest(status=status), self.assertRaises(ValueError):
+                    self.parse_current(f"2e-12A,1,{status}\n".encode("ascii"))
+
+    def test_overflow_still_aborts_an_averaged_point(self):
+        bench = self.open_bench()
+        self.serials["meter"].responses[b"READ?"] = [b"1E-12A,0,2\n", b"1E-12A,1,3\n"]
+        with self.assertRaises(ValueError):
+            next(bench.scan(self.rows[0], self.r))
+        self.assertEqual(self.log.count(("meter", b"READ?")), 2)
+
     def test_damaged_meter_samples(self):
         for text in [b"NaNA,+1,+0\n", b"0,+0,+0\n",b"9.91e37A,+1,+0\n",b"1e-12A,+1,1\n",b"ERR"]:
             with self.subTest(text=text),self.assertRaises((ValueError,RuntimeError)):

@@ -43,7 +43,8 @@ def parse_current(raw):
     current, stamp, status = float(fields[0][:-1]), float(fields[1]), float(fields[2])
     # 1 A is already far beyond the 6485 ranges. Reject corrupted records and
     # the meter's overrange sentinel before scaling, sign changes or averaging.
-    _require(math.isfinite(current) and abs(current)<1 and math.isfinite(stamp) and status==0,
+    # 6485 manual, pp. 13-6/7: bit 1 reports AVER ON. No other flags are expected.
+    _require(math.isfinite(current) and abs(current)<1 and math.isfinite(stamp) and status in (0, 2),
             "KI 6485 过载、时间戳或仪表状态异常")
     return current*1e12
 
