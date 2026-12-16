@@ -207,10 +207,10 @@ class StationControls:
             idx = h.global_scan_id
             key = 'sample' if event['axis']=='theta2theta' else event['axis']
             axis = self.station.profile["axes"][key]
-            x_unit = "nm" if key == "wave" else "deg"
+            from measurement.scan_output import coordinates
             from measurement.calibration_trace import manual_metadata
             metadata = dict(tstamp=datetime.now(), steps_per_value=axis["steps"],
-                            x_unit="index" if event["fixed"] else x_unit,
+                            **coordinates(event["axis"], event["fixed"]),
                             mm_per_nm=0, scan_id=idx,
                             **manual_metadata(key, self.station.profile, event.get("wavelength_calibration")))
             h.scan_data_begin(0,0,idx,metadata)

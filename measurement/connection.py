@@ -74,7 +74,10 @@ class DeviceConnection:
             self._check()
             status(f"Connecting {model} on {port}…")
             if index < len(self.detector_specs):
-                detector = self.drivers.Detector(self.dummy, model, port)
+                if self.dummy:
+                    detector = self.drivers.Detector(True, model, port)
+                else:
+                    detector = self.drivers.Detector(False, model, port, cancelled=self.cancelled)
                 self.detectors.append(detector)
                 self._track(detector.pa, seen)
             else:

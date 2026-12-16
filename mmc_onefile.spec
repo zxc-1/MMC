@@ -8,7 +8,9 @@ a = Analysis(
     ['mmc.py'],
     pathex=['./', './ui'],
     binaries=[('fonts', 'fonts')],
-    datas=[('ui', 'ui'), ('res', 'res'), ('measurement/example-machine.json', 'measurement')], # this line has been edited, and mainwindow ui resource has been added
+    datas=[('ui', 'ui'), ('res', 'res'), ('measurement/example-machine.json', 'measurement'),
+           ('documentation/Recipe-Runs.md', 'documentation'),
+           ('documentation/manual.pdf', 'documentation'), ('COPYING', '.')],
     # execute pyinstaller mmc.spec to compile exe directly 
     # if pyinstaller --onefile --windowed mmc.py is used, it is going to overwrite the spec file
     # and create a malfunctioning exe that does not include the ui file

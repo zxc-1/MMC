@@ -14,15 +14,28 @@ def filename(metadata, detector):
     return f"{metadata['tstamp']:%Y%m%d%H%M%S}_det-{detector}_{metadata['scan_id']}.csv"
 
 
+def coordinates(axis, fixed):
+    unit = {"wave": "nm", "translation": "mm"}.get(axis, "deg")
+    return dict(x_unit="index" if fixed else unit, position_unit=unit,
+                theta2theta=axis == "theta2theta")
+
+
+def _scale(metadata):
+    unit = metadata.get("position_unit", metadata.get("x_unit", "nm"))
+    text = f"# Steps/{unit}: {metadata['steps_per_value']:f}\n"
+    if unit == "nm":
+        offset = metadata.get("lam_0", metadata.get("zero_ofst", 0))
+        text += f"# mm/nm: {metadata['mm_per_nm']:e}; lambda_0 (nm): {offset:.4f}\n"
+    return text
+
+
 def header(metadata, detector, simulated):
-    offset = metadata.get("lam_0", metadata.get("zero_ofst", 0))
+    unit = metadata.get("x_unit", "nm")
     return (("# SIM · offline simulation\n" if simulated else "") +
             f"# DATA RECORDED IN SOFTWARE VERSION: {version.__short_name__}v{version.__version__}\n"
             f"# {metadata['tstamp']:%Y-%m-%d %H:%M:%S} det#{detector}\n"
-            f"# Steps/mm: {metadata['steps_per_value']:f}\n"
-            f"# mm/nm: {metadata['mm_per_nm']:e}; lambda_0 (nm): {offset:.4f}\n"
-            + csv_line(metadata.get("wavelength_calibration")) +
-            "# Position (nm),Signal (native units)\n")
+            + _scale(metadata) + csv_line(metadata.get("wavelength_calibration")) +
+            f"# Position ({unit}),Signal (native units)\n")
 
 
 def validate_trace(xs, ys):
@@ -86,16 +99,19 @@ class ScanOutput:
                 dest = Path(settings.directory) / (base + "_data.csv")
                 if dest.exists():
                     dest = dest.with_name(base + "_" + uuid4().hex + "_data.csv")
+                unit = metadata.get("position_unit", "nm")
+                columns = f"Position ({unit}),Position minus offset ({unit}),Signal"
+                if metadata.get("theta2theta"):
+                    columns = "Sample theta (deg),Detector angle (deg),Signal"
                 self._raw[index] = self._open(dest, (
                     f"# DATA RECORDED IN SOFTWARE VERSION: {version.__short_name__}v{version.__version__}\n"
                     + ("# SIM · offline simulation\n" if settings.simulated else "")
-                    + f"# {stamp:%Y-%m-%d %H:%M:%S}\n# Steps/mm: {metadata['steps_per_value']:f}\n"
-                    f"# mm/nm: 0; lambda_0 (nm): {settings.offset:e}\n"
-                    "# Position,Position minus offset,Signal\n"))
+                    + f"# {stamp:%Y-%m-%d %H:%M:%S}\n" + _scale(metadata) + f"# {columns}\n"))
 
-    def point(self, index, position, offset, x, signal):
+    def point(self, index, position, offset, x, signal, detector_angle=None):
         if index in self._raw:
-            self._raw[index].write(f"{position},{position-offset:e},{signal:e}\n")
+            second = position - offset if detector_angle is None else detector_angle
+            self._raw[index].write(f"{position},{second},{signal:e}\n")
         if index in self._detector:
             self._detector[index].write(f"{float(x)},{float(signal)}\n")
 

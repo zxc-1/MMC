@@ -10,7 +10,7 @@ from measurement.method import load, now, require, save
 from measurement.runner import digest
 from measurement.calibration_trace import manual_metadata, csv_line
 from utilities.scan_files import publish_csv
-from measurement.scan_output import filename, header
+from measurement.scan_output import coordinates, filename, header
 
 
 def reference(signal, baseline, op):
@@ -63,8 +63,9 @@ class ScanLog:
             stamp = self.started.strftime('%Y%m%d%H%M%S')
             self.dest=self.folder/f"{stamp}_det-0_{len(self.record['scans'])}.csv"
             self.file=self.dest.with_suffix('.part').open('x',encoding='utf8',newline='')
+            self.coordinates = coordinates(event['axis'], event.get('fixed', False))
             self.header=(f"# MMC {self.record['mode']} · {self.record['id']}\n"
-                         f"# {event['axis']},Signal (pA)\n")
+                         f"# {event['axis']} ({self.coordinates['x_unit']}),Signal (pA)\n")
             self.header += csv_line(self.record["wavelength_calibration"])
             self.file.write(self.header)
             self.points=[]
@@ -99,7 +100,7 @@ class ScanLog:
                 axis = profile["axes"][key] if profile else {"steps": 1, "offset": 0}
                 metadata = dict(tstamp=self.started, steps_per_value=axis["steps"], mm_per_nm=0,
                                 scan_id=self.first_id+len(self.record["scans"])-1,
-                                **manual_metadata(key, profile, self.record["wavelength_calibration"]))
+                                **self.coordinates, **manual_metadata(key, profile, self.record["wavelength_calibration"]))
                 target = self.output / filename(metadata, 0)
                 if not scan.get("copy") or Path(scan["copy"]).resolve() != target.resolve():
                     publish_csv(target, header(metadata, 0, not profile), self.points)

@@ -69,6 +69,8 @@ def connect_actions(host):
         host.open_licensing_hyperlink)
     host.actionManual_2.triggered.connect(
         host.open_manual_hyperlink)
+    host.actionOriginalManual = host.menuHelp.addAction("原版手册（PDF）")
+    host.actionOriginalManual.triggered.connect(host.open_original_manual)
     host.actionSource_Code.triggered.connect(
         host.open_source_hyperlink)
     host.home_button.clicked.connect(host.manual_home)

@@ -57,6 +57,8 @@ class DeviceRows:
 def refresh(host):
     devices = (middleware.ports_finder.generate_virtual_ports(32)
                if host.dmw.dum_checkbox.isChecked() else middleware.find_all_ports(False))
+    warning = "" if host.dmw.dum_checkbox.isChecked() else middleware.ports_finder.apt_error
+    host.dmw.mtn_combo.setToolTip(warning)
     text = "".join(f"{item}\n" for item in devices)
     if host.dmw_list == "~DEVICE LIST~\n" + text:
         return
@@ -129,6 +131,13 @@ def connect_devices(host, *, automatic=False):
             or (host.num_detectors > 1 and len(detectors) != host.num_detectors)):
         host.QMessageBoxWarning("Connection", "Select a port for each controller and detector.")
         return
+    if not host.dummy:
+        for model, port in detectors + controllers:
+            is_cube = model == middleware.MotionController.SupportedDevices[0]
+            if is_cube != port.isdecimal():
+                warning = middleware.ports_finder.apt_error if is_cube else ""
+                host.QMessageBoxWarning("Connection", warning or "KST 请选择设备序列号，串口仪器请选择串口。")
+                return
     ports = [port for _, port in detectors + controllers]
     if len(set(ports)) != len(ports):
         host.QMessageBoxWarning("Connection", "Each device needs its own port.")

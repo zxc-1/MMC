@@ -22,17 +22,12 @@
 #
 #
 
-import sys
-import glob
-import serial
 import serial.tools.list_ports
+from utilities import log
 
-from time import perf_counter_ns
+apt_error = ""
 
-APT_START = None
-APT_DEVICELIST = []
 
-# Unknown if this works on Linux.
 def find_com_ports():
     ports = serial.tools.list_ports.comports()
 
@@ -42,68 +37,14 @@ def find_com_ports():
     return dev_list
 
 def find_serial_ports():
-    """ Lists serial port names
+    """Ask the OS about ports without opening (or toggling lines on) any of them."""
+    return [port for port, _, _ in serial.tools.list_ports.comports()]
 
-        :raises EnvironmentError:
-            On unsupported or unknown platforms
-        :returns:
-            A list of the serial ports available on the system
-    """
-    if sys.platform.startswith('win'):
-        ports = ['COM%s' % (i + 1) for i in range(256)]
-    elif sys.platform.startswith('linux') or sys.platform.startswith('cygwin'):
-        ports = glob.glob('/dev/tty[A-Za-z]*')
-    elif sys.platform.startswith('darwin'):
-        ports = glob.glob('/dev/tty.*')
-    else:
-        raise EnvironmentError('Unsupported platform')
 
-    result = []
-    for port in ports:
-        try:
-            s = serial.Serial(port)
-            s.close()
-            result.append(port)
-        except (OSError, serial.SerialException):
-            pass
-    return result
-
-"""
-struct TLI_DeviceInfo
-{
-    DWORD typeID;
-    char description[65];
-    char serialNo[16];
-    DWORD PID;
-    bool isKnownType;
-    int motorType;
-    bool isPiezoDevice;
-    bool isLaser;
-    bool isCustomType;
-    bool isRack;
-    short maxChannels;
-};
-"""
 def find_apt_ports():
-    from drivers import tl_kst101 as tlkt
-    global APT_START, APT_DEVICELIST
-    if APT_START is None:
-        APT_START = perf_counter_ns()
-    else:
-        now = perf_counter_ns()
-        print("Time since last APT port search: %d ns %f ms"%(now - APT_START, (now - APT_START) * 1e-6))
-        if (now - APT_START)*1e-9 < 0.25:
-            return APT_DEVICELIST
-        APT_START = now
+    from drivers.tl_kst101 import ThorlabsKST101
+    return [f"{serial} Thorlabs KST" for serial in ThorlabsKST101.list_devices()]
 
-    serials = tlkt.ThorlabsKST101.list_devices()
-
-    devices = []
-    for dev in serials:
-        info = tlkt.ThorlabsKST101.get_device_info(dev)
-        devices.append(f'{info["serial_no"]} {info["model_no"]} {info["fw_ver"]}')
-    APT_DEVICELIST = devices
-    return devices
 
 def generate_virtual_ports(num):
     virt_dev_list = []
@@ -112,9 +53,17 @@ def generate_virtual_ports(num):
     return virt_dev_list
 
 def find_all_ports(virtualize, include_apt=False):
-    ports = find_com_ports()
+    global apt_error
+    ports = list(find_com_ports())
     if include_apt:
-        ports.extend(find_apt_ports())
+        try:
+            ports.extend(find_apt_ports())
+            apt_error = ""
+        except (ImportError, OSError, RuntimeError) as error:
+            message = f"Kinesis · {error}"
+            if message != apt_error:
+                log.warn(message)
+            apt_error = message
     if virtualize:
         ports.extend(generate_virtual_ports(5))
     return ports

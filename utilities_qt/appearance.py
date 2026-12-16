@@ -248,7 +248,7 @@ def main_window(w):
         (w.machine_configuration,"机台设置"), (w.invert_mes,"反转信号"),
         (w.autosave_data,"自动保存扫描数据"), (w.autosave_dir_prompt,"选择自动保存目录"),
         (w.actionSource_Code,"源代码"), (w.actionLicensing,"许可协议"),
-        (w.actionManual_2,"使用手册"), (w.actionShow_Main_Drive,"单色仪"),
+        (w.actionManual_2,"本版使用说明"), (w.actionShow_Main_Drive,"单色仪"),
         (w.actionShow_Filter_Wheel,"滤光轮"), (w.actionShow_Sample_Movement,"样品台"),
         (w.actionShow_Detector_Rotation,"探测器"), (w.actionShow_Data_Table,"数据记录")
     ):

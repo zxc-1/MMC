@@ -40,7 +40,7 @@ import weakref
 from PyQt5 import QtGui
 from PyQt5 import QtWidgets
 from PyQt5.QtWidgets import QApplication, QDialog, QFileDialog, QMainWindow, QMessageBox, QPushButton
-from PyQt5.QtCore import pyqtSignal, QFileInfo, QEvent, QTimer, QPropertyAnimation, QEasingCurve
+from PyQt5.QtCore import pyqtSignal, QEvent, QTimer, QPropertyAnimation, QEasingCurve
 from PyQt5 import uic
 import sys
 import os
@@ -140,7 +140,7 @@ class MMC_Main(QMainWindow, ScanEvents):
                 log.warn("Cannot read build revision", error)
 
         self.selected_config_save_path = os.path.expanduser(
-            '~/Documents') + '/mcpherson_mmc/s_d.csv'
+            '~/Documents') + '/mcpherson_mmc/config.ini'
 
         # Handles the initial showing of the UI.
         self.mtn_ctrls = []
@@ -354,34 +354,36 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.display.clear_current()
 
     def config_import(self):
-        loadFileName, _ = QFileDialog.getOpenFileName(
-            self, "Load CSV", directory=self.selected_config_save_path)
-        fileInfo = QFileInfo(loadFileName)
-
-        if fileInfo.absoluteFilePath() == '':
-            log.info('File name empty. User likely exited dialog prematurely.')
+        path, _ = QFileDialog.getOpenFileName(
+            self, "导入配置", directory=self.selected_config_save_path,
+            filter="MMC 配置 (*.ini *.csv)")
+        if not path:
             return
-
         try:
-            self.load_config(fileInfo.absoluteFilePath(), True)
-        except Exception as e:
-            self.QMessageBoxWarning('Import Error', str(e))
+            self.load_config(path, True)
+        except Exception as error:
+            self.QMessageBoxWarning("导入配置失败", str(error))
 
     def config_export(self):
-
-        savFileName, _ = QFileDialog.getSaveFileName(
-            self, "Save CSV", directory=self.selected_config_save_path, filter='*.csv')
-        fileInfo = QFileInfo(savFileName)
-        self.selected_config_save_path = savFileName
-
-        if fileInfo.absoluteFilePath() == '':
-            log.info('File name empty. User probably exited dialog prematurely.')
+        name, _ = QFileDialog.getSaveFileName(
+            self, "导出配置", directory=self.selected_config_save_path, filter="MMC 配置 (*.ini)")
+        if not name:
             return
-
+        path = Path(name)
+        if not path.suffix:
+            path = Path(name + ".ini")
+            if path.exists() and self.QMessageBoxQuestion(
+                    "覆盖配置", f"已存在 {path.name}，确认覆盖？") != QMessageBox.Yes:
+                return
+        if path.suffix.lower() != ".ini":
+            self.QMessageBoxWarning("导出配置失败", "请使用 .ini 扩展名。测量数据请用「保存选中记录」。")
+            return
         try:
-            self.save_config(fileInfo.absoluteFilePath())
-        except Exception as e:
-            self.QMessageBoxWarning('Import Error', str(e))
+            self.save_config(str(path))
+        except Exception as error:
+            self.QMessageBoxWarning("导出配置失败", str(error))
+        else:
+            self.selected_config_save_path = str(path)
 
     # Triggered from QAction 'Save Current Config'.
     def config_save(self):
@@ -402,7 +404,7 @@ class MMC_Main(QMainWindow, ScanEvents):
         except Exception as exc:
             if not is_import:
                 raise RuntimeError(f"Configuration unreadable, original file retained: {path}") from exc
-            self.QMessageBoxCritical("Config Import Failure", str(exc))
+            self.QMessageBoxCritical("导入配置失败", f"请选择 MMC 的 INI 配置或旧版配置文件。\n{exc}")
             return
         restore(self, snapshot)
 
@@ -478,15 +480,21 @@ class MMC_Main(QMainWindow, ScanEvents):
             table.delDataCb()
 
     def open_manual_hyperlink(self):
-        webbrowser.open(
-            'https://github.com/mitbailey/MMC/blob/master/documentation/manual.pdf')
+        from utilities_qt.help_view import show_document
+        show_document(self, Path(exeDir) / "documentation" / "Recipe-Runs.md", "MMC 使用说明与现场验收")
+
+    def open_original_manual(self):
+        manual = Path(exeDir) / "documentation" / "manual.pdf"
+        if not manual.is_file() or not webbrowser.open(manual.resolve().as_uri()):
+            self.QMessageBoxWarning("无法打开原版手册", str(manual))
 
     def open_source_hyperlink(self):
-        webbrowser.open('https://github.com/mitbailey/MMC')
+        if not webbrowser.open("https://github.com/zxc-1/MMC"):
+            self.QMessageBoxWarning("无法打开源代码", "https://github.com/zxc-1/MMC")
 
     def open_licensing_hyperlink(self):
-        webbrowser.open(
-            'https://github.com/mitbailey/MMC/blob/master/README.md#licensing')
+        from utilities_qt.help_view import show_document
+        show_document(self, Path(exeDir) / "COPYING", "许可协议")
 
     def home_all(self):
         axis_actions.request_home(self)

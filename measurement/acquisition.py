@@ -32,7 +32,7 @@ from threading import Event
 
 from dataclasses import dataclass
 from typing import Callable, Optional, Protocol
-from measurement.scan_output import ScanOutput
+from measurement.scan_output import ScanOutput, coordinates
 from measurement.commands import Command, compile_queue, CODES
 from measurement.engine import ScanEngine
 
@@ -261,10 +261,9 @@ class OriginalPort:
         if self.queued:
             self.events.controls(CODES[command.axis], command.args)
         self.events.status("PREPARING")
-        unit = {"wave": "nm", "translation": "mm"}.get(command.axis, "deg")
         metadata = dict(tstamp=dt.datetime.now(), steps_per_value=self.motor.get_steps_per_value(),
-                        x_unit="index" if command.fixed else unit, mm_per_nm=0,
-                        lam_0=self.settings.offset, scan_id=self.job.number)
+                        mm_per_nm=0, lam_0=self.settings.offset, scan_id=self.job.number,
+                        **coordinates(command.axis, command.fixed))
         self.output = self.stack.enter_context(ScanOutput())
         self.output.prepare(metadata, self.detectors, self.settings, command.directory)
         self.events.status("ZEROING")
@@ -279,19 +278,19 @@ class OriginalPort:
     def sample(self, command, index, value):
         self.events.status("SAMPLING")
         count = len(self.detectors)
+        self.job._check()
+        pos = self.motor.get_position()
+        angle = self._motor("detector").get_position() if self.dual else None
+        if not math.isfinite(pos) or (self.dual and not math.isfinite(angle)):
+            raise ValueError("Invalid position")
+        x = index - 1 if command.fixed else pos
         for j, (channel, detector) in enumerate(self.detectors):
-            self.job._check()
-            motor = self._motor("detector") if self.dual and j else self.motor
-            pos = motor.get_position()
-            if not math.isfinite(pos):
-                raise ValueError("Invalid position")
             self.job._check()
             signal = self.settings.sign * detector.detect()
             self.job._check()
             if not math.isfinite(signal):
                 raise ValueError(f"Invalid detector reading at point {index}")
-            x = index - 1 if command.fixed else pos
-            self.output.point(channel, pos, self.settings.offset, x, signal)
+            self.output.point(channel, pos, self.settings.offset, x, signal, angle)
             self.events.point(self.which, self.job.number, channel, x, signal)
             pct = ((index - 1) * count + j + 1) / (self.total * count)
             self.events.progress(int(pct*100), (time.monotonic() - self.began) * (1/pct-1))

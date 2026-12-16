@@ -1,6 +1,6 @@
-# MMC 0.9.7 RC13 模块边界
+# MMC 模块边界
 
-产品入口是原 `mmc.py` 与 `ui/main_window.ui`。Windows 发行目录只有 `MMC.exe` 和 `app`。启动、手动控制、配方和报告沿用同一个窗口和绘图区。
+产品入口是原 `mmc.py` 与 `ui/main_window.ui`。Windows 便携目录的单一入口为 `MMCS/MMCS.exe`，旁边是 `app`。启动、手动控制、配方和报告沿用同一个窗口和绘图区。
 
 ```mermaid
 flowchart TD
@@ -9,7 +9,7 @@ flowchart TD
     Flow --> Task[RunTask]
     Task --> Session[Session]
     Session -->|光路已确认| Recipe[RecipePort / SimulatedPort]
-    Driver -->|冻结扫描参数| Manual[ManualTask / StationTasks]
+    UI -->|冻结扫描参数| Manual[ManualTask / StationTasks]
     Manual --> Commands[commands]
     Commands --> Engine[ScanEngine]
     Recipe --> Engine
@@ -65,3 +65,10 @@ Designer 窗口仍负责界面装配、文件选择、提示、信号和兼容�
 - `tests/test_desktop_boundaries.py`、`test_profile_window.py` 和 `test_ui_watchdog.py` 使用原窗口、模拟轴和模拟串口验证交互及失联保护。
 
 在源码根目录执行 `QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests -p 'test_*.py'`。验证环境和现场步骤见 `Recipe-Runs.md`。
+
+## 兼容原设备与文件
+
+- `measurement/connection.py` 管理取消与释放。`drivers/lockin.py` 先查询选定端口的身份，再交给各型号驱动配置。SR810 自动增益等待有 30 秒上限，轮询期间响应取消。SR860 读取整个错误字节并检查返回值。异常中断当前采样，保留未完成文件，禁止作为成功数据发布。
+- `utilities/ports_finder.py` 使用系统端口清单和 Kinesis 设备列表。枚举阶段不逐台打开设备。`drivers/tl_kst101.py` 按所选序列号连接并核对 Kinesis 平台设置。只有实际查询硬件才加载 `drivers/thorlabs_net.py`。非 Windows 环境和缺少桥接组件时仍可模拟运行。
+- `measurement/scan_output.py` 统一横轴单位和固定位置读数序号。原手动 θ–2θ 扫描每个点只读取一次两轴位置，所有通道共享样品角。原手动 MP 792 的多轴共用串口和选轴状态，继续串行定位。并行定位使用经过现场核验的机台协议。
+- `utilities_qt/help_view.py` 从应用目录加载本版操作说明和许可。原版 PDF 单独保留。配置读写在 `utilities/config.py`，与测量 CSV 分开。
