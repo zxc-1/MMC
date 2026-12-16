@@ -13,7 +13,7 @@ from measurement.records import load_import, open_record, report_files, store_im
 from measurement.reporting import results
 from measurement.quality import boundary_checks
 from measurement.uv_compare import compare_csv
-from utilities_qt.widgets import ask, bar, fill, label, open_file, table
+from utilities_qt.widgets import ask, bar, fill, label, open_file, table, StatusDelegate
 from utilities_qt.result_ui import ScanDialog, display
 
 
@@ -34,7 +34,8 @@ def _inset(layout, top=0, bottom=0):
 def _table(columns):
     view = table(columns)
     view.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-    view.verticalHeader().setDefaultSectionSize(38)
+    view.horizontalHeader().setFixedHeight(39)
+    view.verticalHeader().setDefaultSectionSize(46)
     view.setAlternatingRowColors(False)
     return view
 
@@ -68,6 +69,9 @@ class HistoryPage(QWidget):
         self.build_chart(right)
         self.build_tables(right)
         self.setStyleSheet("""
+          QLineEdit { min-height:32px; }
+          QPushButton { min-height:28px; }
+          QTabBar::tab { min-height:24px; }
           QListWidget#runList { border:0; background:white; outline:0; }
           QListWidget#runList::item { border-bottom:1px solid #e8edf4; }
           QListWidget#runList::item:selected { background:#edf4ff; border-left:3px solid #2165ff; }
@@ -82,19 +86,15 @@ class HistoryPage(QWidget):
           QPushButton#link:disabled { color:#a9b5c6; }
           QPushButton#metric { border:0; background:#edf2f9; color:#465c78; border-radius:4px; padding:3px 10px; }
           QPushButton#metric:checked { background:white; color:#185df5; border:1px solid #d4e1f1; font-weight:600; }
-          QTabBar::tab { background:white; padding:12px 10px; color:#4d6482; border-bottom:2px solid white; }
+          QTabBar::tab { background:white; padding:15px 13px; color:#4d6482; border-bottom:2px solid white; }
           QTabBar::tab:selected { color:#175ff6; border-bottom-color:#175ff6; font-weight:600; }
           QTableView::item { border-bottom:1px solid #ebf0f7; }
         """)
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.sidebar.setFixedWidth(max(300, min(410, round(self.width() * .276))))
-
     def build_list(self, left):
         button = self.recipe.button
         self.import_button = button("导入旧测量", self.import_measurements)
-        left.addLayout(_inset(bar(label("测量记录", "heading"), None, self.import_button), 16, 12))
+        left.addLayout(_inset(bar(label("测量记录", "heading"), None, self.import_button), 19, 16))
         self.search = QLineEdit()
         self.search.setPlaceholderText("样品、批次、配方或 Run 编号")
         self.search.setClearButtonEnabled(True)
@@ -113,7 +113,7 @@ class HistoryPage(QWidget):
         self.next.setToolTip("下一页")
         self.page_number = label("", "hint")
         folder = button("打开数据目录", lambda: open_file(self.recipe.lib.root), "link")
-        footer.setLayout(_inset(bar(folder, None, self.page_number, self.previous, self.next), 10, 10))
+        footer.setLayout(_inset(bar(folder, None, self.page_number, self.previous, self.next), 19, 19))
         left.addWidget(footer)
         self.search.textChanged.connect(self.filter_records)
         self.filter.currentIndexChanged.connect(self.filter_records)
@@ -122,7 +122,7 @@ class HistoryPage(QWidget):
     def build_chart(self, right):
         button = self.recipe.button
         card, self.chart = _panel()
-        right.addWidget(card, 10)
+        right.addWidget(card, 472)
         self.title = label("测量记录", "historyTitle")
         self.state = label("", "historyState")
         self.context = label("", "hint")
@@ -141,7 +141,11 @@ class HistoryPage(QWidget):
         meta.addWidget(self.context)
         head = bar(self.manual, self.resume, self.uv, self.export, self.archive)
         head.insertLayout(0, meta, 1)
-        self.chart.addLayout(_inset(head, 15, 14))
+        from utilities_qt.appearance import glyph
+        for control, icon in ((self.import_button, "folder"), (self.uv, "ports"),
+                              (self.export, "calc"), (self.archive, "save")):
+            control.setIcon(glyph(icon, "#fff" if control is self.archive else "#304e75"))
+        self.chart.addLayout(_inset(head, 20, 20))
         self.problem = label("", "hint")
         self.problem.setWordWrap(True)
         self.problem.setAlignment(Qt.AlignCenter)
@@ -163,7 +167,7 @@ class HistoryPage(QWidget):
             self.metrics.append(metric)
             metric.clicked.connect(self.draw_result)
         self.metrics[0].setChecked(True)
-        self.tools = _inset(bar(self.key, self.pick, *self.metrics), 10, 3)
+        self.tools = _inset(bar(self.key, self.pick, *self.metrics), 14, 10)
         self.tools.setStretch(0, 1)
         self.tools.setSpacing(5)
         tools.setLayout(self.tools)
@@ -171,12 +175,14 @@ class HistoryPage(QWidget):
 
     def build_tables(self, right):
         card, bottom = _panel()
-        right.addWidget(card, 7)
+        right.addWidget(card, 332)
         self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().setDrawBase(False)
         self.tabs.setMinimumHeight(150)
         self.tabs.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.details = _table(["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"])
+        self.details.setItemDelegateForColumn(6, StatusDelegate(self.details))
+        self.details.setVerticalScrollMode(self.details.ScrollPerPixel)
         self.raw = _table(["序号", "角度", "轮次", "偏振", "波段 (nm)", "光路", "点数", "状态"])
         self.attempts = _table(["序号", "扫描", "采集时间", "记录编号", "状态"])
         self.reports = _table(["版本", "导出时间", "文件名", "校验"])
@@ -271,7 +277,7 @@ class HistoryPage(QWidget):
         for path, fields, batch in self.current_list:
             stamp, sample, recipe, source, state, _, key = fields
             item = QListWidgetItem(self.records)
-            item.setSizeHint(QSize(0, 74))
+            item.setSizeHint(QSize(0, 86))
             item.setToolTip("   ·   ".join((key, batch, source)))
             cell = QWidget()
             box = QVBoxLayout(cell)
@@ -490,6 +496,9 @@ class HistoryPage(QWidget):
             color = QColor("#008574" if row[6] == "有效" else "#af630a")
             for col in (5, 6):
                 self.details.item(i,col).setForeground(color)
+            font = self.details.item(i,5).font()
+            font.setBold(True)
+            self.details.item(i,5).setFont(font)
 
     def draw_result(self):
         if not self.active or not self.visible_rows:

@@ -23,7 +23,7 @@ _LABELS = {
 @lru_cache(maxsize=1)
 def _chinese_font():
     fonts = {font.name for font in font_manager.fontManager.ttflist}
-    return next((name for name in ("Microsoft YaHei", "PingFang SC", "Hiragino Sans GB",
+    return next((name for name in ("PingFang SC", "Source Han Sans CN", "Microsoft YaHei", "Hiragino Sans GB",
                                   "Noto Sans CJK SC", "SimHei", "SimSun") if name in fonts), None)
 
 
@@ -41,7 +41,7 @@ class Spectrum:
         ax.set_axisbelow(True)
         ax.grid(True, axis="y", color="#e1e9f5", linewidth=.7)
         ax.grid(True, axis="x", color="#dce6f6", linewidth=.7, linestyle=(0, (3, 3)))
-        ax.tick_params(length=0, pad=6, labelsize=8.5, colors="#546c8c")
+        ax.tick_params(length=0, pad=6, labelsize=9.5, colors="#546c8c")
         ax.xaxis.set_major_locator(MaxNLocator(nbins=9))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
         ax.margins(x=.015, y=.11)
@@ -71,19 +71,23 @@ class Spectrum:
                                     edgecolors=["none", "white"], zorder=4)
         ax.add_collection(self.point, autolim=False)
         self.tooltip = ax.annotate("", (0, 0), textcoords="offset points", xytext=(14, 12),
-                                   color="white", fontsize=9, linespacing=1.6, zorder=5,
-                                   bbox=dict(boxstyle="round,pad=.65", fc="#192e47", ec="none"))
+                                   color="white", fontsize=10, linespacing=1.7, zorder=5,
+                                   bbox=dict(boxstyle="round,pad=.82", fc="#192e47", ec="none"))
         self.tooltip.set_in_layout(False)
         self._hide()
+
+    def clear_shade(self):
+        # Older Matplotlib versions include AxesImage.extent in relim().
+        if self.shade is not None:
+            self.shade.remove()
+            self.shade = None
 
     def refresh(self):
         """Refresh the display without touching the arrays or changing the zoom."""
         ax = self.ax
         self._hide()
         self.selected = None
-        if self.shade is not None:
-            self.shade.remove()
-            self.shade = None
+        self.clear_shade()
         reflectance = ax.get_ylabel() == "Reflectance (%)"
         color = "#008a89" if reflectance else "#2166ff"
         for i, line in enumerate(ax.lines):
@@ -145,17 +149,21 @@ class Spectrum:
         value = f"{y:.2f}" if yunit == " %" else f"{y:.3f}"
         if y and (abs(y) < .001 or abs(y) >= 1e6):
             value = f"{y:.4g}"
-        position = f"{x:.6f}".rstrip("0").rstrip(".")
+        position = f"{x:.3f}" if xunit == " nm" else f"{x:.6f}"
+        position = position.rstrip("0").rstrip(".")
         if xunit and "." not in position:
             position += ".0"
         self.tooltip.set_text(f"{position}{xunit}\n{value}{yunit}")
         self.tooltip.xy = (x, y)
         px, py = self.ax.transData.transform((x, y))
         left = px > self.ax.bbox.x0 + self.ax.bbox.width * .55
-        above = py < self.ax.bbox.y0 + self.ax.bbox.height * .65
+        # Choose the side with more canvas space, including the tick margins.
+        above = py < self.canvas.figure.bbox.height / 2
         self.tooltip.set_ha("right" if left else "left")
         self.tooltip.set_va("bottom" if above else "top")
-        self.tooltip.set_position((-16 if left else 16, 14 if above else -14))
+        # Keep the value next to the point in short report panels.
+        gap = 5 if self.canvas.figure.bbox.height < 2.2 * self.canvas.figure.dpi else 14
+        self.tooltip.set_position((-16 if left else 16, gap if above else -gap))
         for artist in (self.tooltip, self.point, self.guide):
             artist.set_visible(True)
 

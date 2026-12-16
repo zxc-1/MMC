@@ -105,6 +105,10 @@ class DevicePage(QWidget):
             QLabel#deviceBadge { background:#edf4ff; color:#1c5fd7; padding:4px 7px; border-radius:4px; }
             QPushButton#deviceLink { color:#185eef; background:transparent; border:none; padding:3px 0; }
             QPushButton#deviceLink:hover { color:#123f9e; }
+            QComboBox, QLineEdit { min-height:32px; }
+            QPushButton { min-height:28px; }
+            QComboBox QLineEdit {border:none; padding:0; min-height:0;}
+            QTabBar::tab {padding:18px 15px;}
             QScrollArea#deviceForm { border:0; background:white; }
         """)
         layout = QHBoxLayout(self)
@@ -125,13 +129,18 @@ class DevicePage(QWidget):
         title.setStyleSheet("font-size:20px; font-weight:600;")
         self.system_ports = _button("查看系统串口", self.list_ports)
         header = bar(title, self.badge, None, self.system_ports)
-        header.setContentsMargins(22, 16, 22, 10)
+        header.setContentsMargins(22, 20, 22, 18)
         self.body.addLayout(header)
         self.footer = _frame("deviceFooter")
         self.footer_row = QHBoxLayout(self.footer)
-        self.footer_row.setContentsMargins(18, 13, 18, 13)
+        self.footer_row.setContentsMargins(22, 18, 22, 18)
         self.save_button = _button("另存档案", self.save_profile)
         self.apply_button = _button("核验并载入", self.verify, "primary")
+        from utilities_qt.appearance import glyph
+        self.save_button.setIcon(glyph("save", "#304e75"))
+        self.apply_button.setIcon(glyph("check"))
+        self.system_ports.setIcon(glyph("ports", "#304e75"))
+        self.load_button.setIcon(glyph("folder", "#185eef"))
         self.footer_row.addWidget(self.save_button)
         self.footer_row.addWidget(self.apply_button)
         from utilities_qt.wavelength import WavelengthPanel
@@ -152,7 +161,7 @@ class DevicePage(QWidget):
         layout.addLayout(bar(label("设备管理", "heading"), None, _button("切换机台", self.switch)))
         header = _frame("machineRow")
         row = QHBoxLayout(header)
-        row.setContentsMargins(14, 14, 14, 14)
+        row.setContentsMargins(14, 18, 14, 18)
         self.machine = _value()
         self.mode = label()
         row.addWidget(self.machine, 1)
@@ -160,12 +169,10 @@ class DevicePage(QWidget):
         layout.addWidget(header)
         self.wave_status = label("待校准", "deviceCaption")
         self.calibrate_button = _button("波长校准", lambda: self.wave.start(), "primary")
-        layout.addLayout(bar(self.wave_status, None, self.calibrate_button))
-        layout.addWidget(label("开始前放入滤光片 1，切至直通光", "deviceCaption"))
         for key, title, model, _ in DEVICES:
             item = _frame("deviceRow")
             row = QHBoxLayout(item)
-            row.setContentsMargins(0, 14, 0, 17)
+            row.setContentsMargins(0, 25, 0, 25)
             row.setSpacing(13)
             row.addWidget(_instrument(key))
             text = QVBoxLayout()
@@ -189,11 +196,13 @@ class DevicePage(QWidget):
         info.setColumnStretch(1, 1)
         layout.addLayout(info)
         layout.addStretch()
+        layout.addLayout(bar(self.wave_status, None, self.calibrate_button))
+        layout.addWidget(label("开始前放入滤光片 1，切至直通光", "deviceCaption"))
         wrapper.addWidget(self._scroll(summary), 1)
         bottom = _frame("deviceFooter")
         line = QHBoxLayout(bottom)
         line.setContentsMargins(20, 14, 20, 14)
-        bottom.setMinimumHeight(58)
+        bottom.setMinimumHeight(75)
         self.note = label("", "deviceCaption")
         self.note.setWordWrap(True)
         line.addWidget(self.note)
@@ -249,11 +258,23 @@ class DevicePage(QWidget):
     def _verification_changed(self):
         self.purpose.setText("待核验副本")
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit_ports()
+
+    def _fit_ports(self):
+        compact = self.height() < 755
+        self.port_form.setContentsMargins(24, 8 if compact else 24, 24, 8 if compact else 14)
+        self.port_form.setSpacing(8 if compact else 20)
+        for row in self.port_rows:
+            pad = 5 if compact else 11
+            row.setContentsMargins(14, pad, 14, pad)
+
     def _ports_form(self):
         page = QWidget()
         box = QVBoxLayout(page)
-        box.setContentsMargins(22, 20, 22, 16)
-        box.setSpacing(14)
+        self.port_form = box
+        self.port_rows = []
         box.addWidget(label("基本信息", "heading"))
         form = QGridLayout()
         form.setHorizontalSpacing(16)
@@ -278,7 +299,10 @@ class DevicePage(QWidget):
         def add_row(fields, header=False):
             row = _frame("portsHead" if header else "deviceRow")
             line = QHBoxLayout(row)
-            line.setContentsMargins(14, 8 if header else 10, 14, 8 if header else 10)
+            if header:
+                line.setContentsMargins(14, 9, 14, 9)
+            else:
+                self.port_rows.append(line)
             for control, stretch in zip(fields, (20, 16, 24, 18, 14)):
                 line.addWidget(control, stretch)
             rows.addWidget(row)
@@ -317,6 +341,7 @@ class DevicePage(QWidget):
             options.setColumnStretch(i, (3, 2, 5)[i])
         box.addLayout(options)
         box.addWidget(self.editor.parallel)
+        self._fit_ports()
         box.addStretch()
         return self._scroll(page)
 

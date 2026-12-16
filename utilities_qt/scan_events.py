@@ -163,6 +163,7 @@ class ScanEvents:
             curr_percent (_type_): _description_
         """
 
+        self.progressbar.setProperty("manualComplete", False)
         self.progressbar.setValue(curr_percent)
 
         # New average = old average * (n-1)/n + new value /n
@@ -209,7 +210,11 @@ class ScanEvents:
         self.scan_remaining_timer.stop()
         self.scan_time.setText("")
         self.scan_status_update("IDLE")
-        self.progressbar.setValue(0)
+        points = getattr(self, "committed_points", 0)
+        complete = self.scan.success and bool(points)
+        self.progressbar.setProperty("committedPoints", points if complete else 0)
+        self.progressbar.setProperty("manualComplete", complete)
+        self.progressbar.setValue(100 if complete else 0)
         if not self.scan.worker.queued and self.scan.success:
             count = {scan.ScanAxis.MAIN: self.scan_repeats,
                      scan.ScanAxis.SAMPLE: self.scan_repeats_3,
@@ -218,6 +223,10 @@ class ScanEvents:
         self.disable_movement_sensitive_buttons(False)
 
     def scan_data_begin(self, which_detector: int, det_idx: int, scans_global_scan_id: int, metadata: dict):
+        self.committed_points = 0
+        if hasattr(self, "progressbar"):
+            self.progressbar.setProperty("manualComplete", False)
+            self.progressbar.setValue(0)
         self.scan_remaining_timer.stop()
 
         self.update_scan_timer_stage1()
@@ -280,6 +289,7 @@ class ScanEvents:
             if directory is not None:
                 table.mark_saved((scan_idx, index))
             key = (scan_idx, index)
+            self.committed_points = len(table.store.records[key]["x"])
             if key in self.table_result.store.records:
                 derived = self.table_result.store.records[key]
                 raw = table.store.records[key]

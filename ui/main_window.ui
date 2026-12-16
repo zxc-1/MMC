@@ -502,7 +502,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="pos_set_spinbox">
+                              <widget class="PositionSpinBox" name="pos_set_spinbox">
                                <property name="minimumSize">
                                 <size>
                                  <width>111</width>
@@ -702,7 +702,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="start_set_spinbox">
+                              <widget class="PositionSpinBox" name="start_set_spinbox">
                                <property name="suffix">
                                 <string/>
                                </property>
@@ -744,7 +744,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="end_set_spinbox">
+                              <widget class="PositionSpinBox" name="end_set_spinbox">
                                <property name="decimals">
                                 <number>6</number>
                                </property>
@@ -783,7 +783,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="step_set_spinbox">
+                              <widget class="PositionSpinBox" name="step_set_spinbox">
                                <property name="suffix">
                                 <string/>
                                </property>
@@ -1675,7 +1675,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="sample_rotate_spin">
+                              <widget class="PositionSpinBox" name="sample_rotate_spin">
                                <property name="minimumSize">
                                 <size>
                                  <width>111</width>
@@ -1803,7 +1803,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="sample_angle_spin">
+                              <widget class="PositionSpinBox" name="sample_angle_spin">
                                <property name="minimumSize">
                                 <size>
                                  <width>111</width>
@@ -1931,7 +1931,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="sample_trans_spin">
+                              <widget class="PositionSpinBox" name="sample_trans_spin">
                                <property name="minimumSize">
                                 <size>
                                  <width>111</width>
@@ -2141,7 +2141,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="start_set_spinbox_2">
+                              <widget class="PositionSpinBox" name="start_set_spinbox_2">
                                <property name="decimals">
                                 <number>6</number>
                                </property>
@@ -2180,7 +2180,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="end_set_spinbox_2">
+                              <widget class="PositionSpinBox" name="end_set_spinbox_2">
                                <property name="decimals">
                                 <number>6</number>
                                </property>
@@ -2219,7 +2219,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="step_set_spinbox_2">
+                              <widget class="PositionSpinBox" name="step_set_spinbox_2">
                                <property name="suffix">
                                 <string/>
                                </property>
@@ -2535,7 +2535,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="detector_rotate_spin">
+                              <widget class="PositionSpinBox" name="detector_rotate_spin">
                                <property name="minimumSize">
                                 <size>
                                  <width>111</width>
@@ -2700,7 +2700,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="start_set_spinbox_3">
+                              <widget class="PositionSpinBox" name="start_set_spinbox_3">
                                <property name="decimals">
                                 <number>6</number>
                                </property>
@@ -2739,7 +2739,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="end_set_spinbox_3">
+                              <widget class="PositionSpinBox" name="end_set_spinbox_3">
                                <property name="decimals">
                                 <number>6</number>
                                </property>
@@ -2778,7 +2778,7 @@
                               </widget>
                              </item>
                              <item>
-                              <widget class="QDoubleSpinBox" name="step_set_spinbox_3">
+                              <widget class="PositionSpinBox" name="step_set_spinbox_3">
                                <property name="suffix">
                                 <string/>
                                </property>
@@ -4974,6 +4974,13 @@
    </property>
   </action>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>PositionSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>utilities_qt.widgets</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

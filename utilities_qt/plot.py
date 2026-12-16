@@ -41,7 +41,7 @@ class MplCanvas(FigureCanvasQTAgg):
     """Single trace by default. Multi-series overlays are explicit comparisons."""
 
     def __init__(self, parent=None, width=5, height=4, dpi=100, xlabel="Wavelength (nm)", ylabel="Signal (pA)"):
-        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": 1.5})
+        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": .65})
         super().__init__(fig)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setMinimumSize(235, 145)
@@ -52,13 +52,17 @@ class MplCanvas(FigureCanvasQTAgg):
         self._points = []
         self._empty = None
         self.toolbar = NavigationToolbar(self, parent, coordinates=False)
-        self.toolbar.setIconSize(QSize(17,17))
+        from utilities_qt.appearance import glyph
+        icons = {"Home":"fit", "Back":"back", "Forward":"forward", "Pan":"pan",
+                 "Zoom":"zoom", "Save":"download", "Subplots":"config", "Customize":"wave"}
+        self.toolbar.setIconSize(QSize(18,18))
         self.toolbar.setMovable(False)
         for action in self.toolbar.actions():
             tip = {"Home":"还原视图", "Back":"后退", "Forward":"前进", "Pan":"平移",
                    "Zoom":"框选缩放", "Save":"保存图片", "Subplots":"图表布局", "Customize":"曲线样式"}
             if action.text() in tip:
                 action.setToolTip(tip[action.text()])
+                action.setIcon(glyph(icons[action.text()], "#304e75"))
         self.reset_axes()
         from utilities_qt.spectrum import Spectrum
         self.spectrum = Spectrum(self)
@@ -84,6 +88,11 @@ class MplCanvas(FigureCanvasQTAgg):
         if hasattr(self,"spectrum"):
             self.spectrum.style()
 
+    def rescale_trace(self):
+        self.spectrum.clear_shade()
+        self.axes.relim()
+        self.axes.autoscale()
+
     @property
     def pts(self):
         return self._points
@@ -104,8 +113,7 @@ class MplCanvas(FigureCanvasQTAgg):
             line = self.lines["live"]
             line.set_data(*zip(*points))
             line.set_marker("o" if len(points)==1 else "")
-            self.axes.relim()
-            self.axes.autoscale()
+            self.rescale_trace()
         self.spectrum.refresh()
         self.draw_idle()
 
@@ -122,8 +130,7 @@ class MplCanvas(FigureCanvasQTAgg):
                 line.set_data(xs, ys)
                 line.set_label(title)
                 line.set_marker("o" if len(xs) == 1 else "")
-                self.axes.relim()
-                self.axes.autoscale()
+                self.rescale_trace()
                 self.spectrum.refresh()
                 self.draw_idle()
                 return
