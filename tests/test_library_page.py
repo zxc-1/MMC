@@ -146,7 +146,17 @@ class LibraryTests(TestCase):
         self.assertEqual(c.pages, [0])
         self.assertTrue(c.view.recipe_action.isChecked())
         self.assertEqual(c.pick.currentData(), index)
-        c.lib.items[index]["tested"] = "sim-run"
+        from measurement.runner import Session
+        draft = c.lib.new()
+        c.lib.pick(draft, index, trial=True)
+        run = c.lib.start(dict(draft, sample="样品", size="2 inch", operator="测试"))
+        trial = Session(c.lib, run)
+        trial.begin()
+        while trial.state in ("confirm", "scanning"):
+            if trial.state == "confirm":
+                trial.confirm()
+            trial.tick(500)
+        trial.archive()
         p.refresh()
         with patch("utilities_qt.recipe_ui.ask", return_value=True):
             p.publish_button.click()

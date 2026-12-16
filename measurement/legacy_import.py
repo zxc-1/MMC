@@ -1,6 +1,7 @@
 """Read MMC measurement logs and detector files into a read-only report snapshot."""
 import csv
 import hashlib
+import json
 import math
 import re
 import unicodedata
@@ -23,6 +24,9 @@ _SIZE = re.compile(r'(.+?)[_\s]+(\d+(?:\.\d+)?)\s*(inch(?:es)?|in\.?|英寸|吋|
 _TRACE = re.compile(r"# (模拟数据|仪器测量|原始文件导入)( · 试测)? · Run (.+?) · (.+) v(\d+)")
 _DATE = re.compile(r"(?:(?:(?:测试|测量|实验)?日期|date)[\s:_]*)?[\[(【]?(\d{8})[\])】]?", re.I)
 _RANGE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*(?:nm|纳米)?\s*[-‐‑‒–—―−~〜至到]\s*(\d+(?:\.\d+)?)", re.I)
+_STEP = re.compile(r"(?:步长|\bstep(?:\s+size)?\b)\s*[:=]?\s*", re.I)
+_VALUE = re.compile(r"(\d+(?:\.\d+)?)(?:\s*(?:nm|纳米))?(?=$|[\s,;，。()])", re.I)
+_IDENTITY = "# MMC Identity "
 
 
 def decode_text(data):
@@ -70,7 +74,15 @@ def _fields(value, suffix, reference=None, exported=False):
     return day, machine.strip(), value.strip(), size.strip()
 
 
-def _title(text, path, next_date, exported):
+def _title(text, path, next_date, exported, identity):
+    if identity:
+        body, _, tail = text.rpartition("_")
+        angle = re.fullmatch(r"(\d+(?:\.\d+)?)°", tail)
+        require(body == unicodedata.normalize("NFKC", "_".join(identity)) and angle,
+                "测量标题与导出标识不一致")
+        require(not next_date or _date(next_date) == identity[0], "标题和下一行的日期冲突")
+        require(0 <= float(angle[1]) <= 90, "角度应在 0 至 90° 范围内")
+        return identity, float(angle[1])
     match = re.fullmatch(r"(.+?)[\s_:]+(\+?\d+(?:\.\d+)?)\s*[°度](.*)", text)
     require(match, "无法识别测量标题或 Scan 记录")
     angle = float(match[2])
@@ -107,6 +119,22 @@ class _Scan:
     log: str
     line: int
     attempt: str = ""
+    step: float | None = None
+
+
+def _step(text):
+    marks = list(_STEP.finditer(text))
+    if not marks:
+        return None
+    message = "无法识别波长步长，请使用 nm"
+    match = _VALUE.match(text, marks[0].end())
+    require(len(marks) == 1 and match, message)
+    tail = text[match.end():].lstrip()
+    if not match[0].lower().endswith(("nm", "纳米")):
+        require(not re.match(r"[a-zA-ZµμÅ%/]|毫米|微米|厘米|米", tail), message)
+    value = float(match[1])
+    require(math.isfinite(value) and value > 0, message)
+    return value
 
 
 def _scan(text, path, line):
@@ -131,6 +159,10 @@ def _read_log(path, *, text=None):
     lines = [(i, unicodedata.normalize("NFKC", row).strip())
              for i, row in enumerate(text.splitlines(), 1) if row.strip()]
     trace = None
+    exported_identity = None
+    default_step = None
+    steps = {}
+    scanned = False
     operator, batch = "未记录", ""
     sections, records = [], []
     skip_date = False
@@ -139,6 +171,17 @@ def _read_log(path, *, text=None):
         try:
             if skip_date:
                 skip_date = False
+            elif row.startswith(_IDENTITY):
+                require(not exported_identity and not sections, "重复或错位的导出标识")
+                fields = json.loads(row[len(_IDENTITY):])
+                require(isinstance(fields, list) and len(fields) == 4 and
+                        all(isinstance(f, str) and f.strip() for f in fields) and
+                        _date(fields[0]) == fields[0], "导出标识无效")
+                exported_identity = tuple(fields)
+            elif not scanned and _STEP.match(row.lstrip("# \t")):
+                value = _step(row)
+                require(default_step is None or default_step == value, "全局波长步长不一致")
+                default_step = value
             elif _TRACE.fullmatch(row):
                 require(not trace and not sections, "重复或错位的 Run 标记")
                 trace = row
@@ -156,17 +199,25 @@ def _read_log(path, *, text=None):
                 continue
             elif row.lower().startswith("scan"):
                 require(sections, "Scan 之前缺少测量标题")
-                records.append(_scan(row, path, line))
+                scan = _scan(row, path, line)
+                scanned = True
+                value = _step(row)
+                if value is not None:
+                    require(steps.setdefault(scan.band, value) == value, "波长步长不一致")
+                records.append(scan)
             else:
                 next_row = lines[i+1][1] if i+1 < len(lines) else ""
                 skip_date = bool(_DATE.fullmatch(next_row))
-                identity, angle = _title(row, path, next_row if skip_date else "", trace)
+                identity, angle = _title(row, path, next_row if skip_date else "", trace, exported_identity)
                 records = []
                 sections.append((identity, angle, repeat, records))
                 repeat = None
         except ValueError as exc:
             raise ValueError(f"{path.name} 第 {line} 行 · {exc}") from exc
     require(sections and repeat is None and all(s[-1] for s in sections), f"{path.name} 缺少 Scan 记录")
+    for _, _, _, records in sections:
+        for scan in records:
+            scan.step = steps.get(scan.band, default_step)
     return (trace, operator, batch), sections
 
 
@@ -195,15 +246,38 @@ def _files(folder, day, requested):
     return {number: paths[0] for number, paths in candidates.items()}
 
 
+def csv_header_mode(row, mode=None):
+    """Read one MMC comment. Only the data column, not the motor scale, defines x."""
+    row = unicodedata.normalize("NFKC", row).strip()
+    if trace := _TRACE.fullmatch(row):
+        declared = "SIM" if trace[1] == "模拟数据" else "LIVE"
+    elif marker := re.match(r"#\s*(?:MMC\s+)?(SIM|LIVE)\b", row, re.I):
+        declared = marker[1].upper()
+    else:
+        axis = re.match(r"#\s*(position|wave|wavelength|angle|sample|detector|translation|theta2theta)"
+                        r"\s*\(([^)]+)\)", row, re.I)
+        if axis:
+            require(axis[1].lower() in ("position", "wave", "wavelength") and
+                    axis[2].strip().lower() in ("nm", "纳米"), "只能导入波长轴 (nm) 的扫描")
+        return mode
+    require(mode is None or mode == declared, "模拟与实测来源标记冲突")
+    return declared
+
+
 def _curve(path, record, trace):
     raw = path.read_bytes()
     points = []
     csv_trace, attempt = None, ""
+    mode = None
     for line, text in enumerate(decode_text(raw).splitlines(), 1):
         row = text.strip()
         if not row:
             continue
         if row.startswith("#"):
+            try:
+                mode = csv_header_mode(row, mode)
+            except ValueError as exc:
+                raise ValueError(f"{path.name} 第 {line} 行 · {exc}") from exc
             if _TRACE.fullmatch(row):
                 csv_trace = unicodedata.normalize("NFKC", row)
             elif row.startswith("# Attempt "):
@@ -222,8 +296,8 @@ def _curve(path, record, trace):
     points.sort()
     low, high = (Decimal(str(n)) for n in record.band)
     require(len(points) >= 2, f"{path.name} 缺少波长数据")
-    step = (high-low)/(len(points)-1)
-    require(low + Decimal(str(float(step)))*(len(points)-1) == high, f"{path.name} 波长步长无效")
+    step = record.step if record.step is not None else float((high-low)/(len(points)-1))
+    require(low + Decimal(str(step))*(len(points)-1) == high, f"{path.name} 点数与波长范围或步长不符")
     row = dict(start=record.band[0], stop=record.band[1], step=float(step), count=len(points))
     try:
         validate(row, points)
@@ -232,7 +306,8 @@ def _curve(path, record, trace):
     nominal = grid(row)
     deviation = max(abs(x-nm) for (x, _), nm in zip(points, nominal))
     aligned = [(nm, y) for nm, (_, y) in zip(nominal, points)]
-    return aligned, row, hashlib.sha256(raw).hexdigest(), deviation
+    # Original MMC instrument exports have no mode label.
+    return aligned, row, hashlib.sha256(raw).hexdigest(), deviation, mode or "LIVE"
 
 
 def _assemble(sections, metadata, folder):
@@ -265,6 +340,7 @@ def _assemble(sections, metadata, folder):
     files = _files(folder, day, used)
     plan, selected, series = [], [], []
     steps, repeats = {}, Counter()
+    mode = None
     total = 0
     for _, angle, _, records in sections:
         repeats[angle] += 1
@@ -273,7 +349,9 @@ def _assemble(sections, metadata, folder):
         for r in records:
             index = len(plan)
             path = files[r.number]
-            points, row, digest, deviation = _curve(path, r, trace)
+            points, row, digest, deviation, source_mode = _curve(path, r, trace)
+            require(mode is None or mode == source_mode, f"{path.name} 模拟与实测文件不可混用")
+            mode = source_mode
             step = row["step"]
             total += len(points)
             require(total <= 2000000, "超过单次 200 万点上限")
@@ -283,6 +361,7 @@ def _assemble(sections, metadata, folder):
             selected.append(dict(id=r.attempt or f"TXT-{index+1}-Scan{r.number}", index=index,
                                  state="valid", path=path.relative_to(folder).as_posix(),
                                  original=path.name, source_sha256=digest, sha256=digest, max_nm_error=deviation,
+                                 step_source="declared" if r.step is not None else "inferred",
                                  scan=r.number, log=r.log, line=r.line, detector=next(iter(detectors))))
             series.append(points)
     require(len({a["id"] for a in selected}) == len(plan), "重复的 Attempt 标记")
@@ -292,7 +371,7 @@ def _assemble(sections, metadata, folder):
                   angles=sorted(counts), repeats=max(counts.values()), low=None, high=None,
                   bands=[[*band, steps[band], "未记录"] for band in bands])
     run = dict(id="import-"+uuid.uuid4().hex[:12], source_run=source[3] if source else None,
-               source="file", legacy=True, mode="SIM" if source and source[1] == "模拟数据" else "LIVE",
+               source="file", legacy=True, mode=mode,
                trial=bool(source and source[2]), created=stamp.isoformat(), started=stamp.isoformat(),
                sample=sample, size=size, machine=machine, operator=operator, batch=batch,
                recipe=recipe, plan=plan, selected=selected)

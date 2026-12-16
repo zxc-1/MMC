@@ -201,6 +201,10 @@ class ScanEvents:
             log.error(f"Failed to update scan timer: {e}")
 
     def scan_complete(self):
+        if not self.scan.success:
+            # A failed scan did not advance global_scan_id. Release its slot before reuse.
+            for table in [*self.table_list, self.table_result]:
+                table.discard_partial(self.global_scan_id)
         self.reference_scan = None
         self.scan_remaining_timer.stop()
         self.scan_time.setText("")
@@ -223,14 +227,19 @@ class ScanEvents:
                       (scans_global_scan_id, self.global_scan_id))
 
         if self.reference_active:
-            if self.reference_number != scans_global_scan_id or self.reference_scan is None:
-                self.reference_number = scans_global_scan_id
-                self.reference_scan = self.reference.scan()
-            if which_detector and self.reference.channels:
+            try:
+                self.reference.check_coordinates(metadata)
+                if which_detector and self.reference.channels:
+                    raise ValueError("双通道参考运算需要同时采集两个探测器")
+            except ValueError as error:
                 self.reference_scan = None
-                self.statusBar().showMessage("双通道参考运算需要同时采集两个探测器，已保留原始数据")
-            elif not self.reference.channels or det_idx == self.reference.channels[0]:
-                self.table_result.insertData(det_idx, scans_global_scan_id, None, None, metadata)
+                self.statusBar().showMessage(f"参考运算中止，保留原始数据 · {error}")
+            else:
+                if self.reference_number != scans_global_scan_id or self.reference_scan is None:
+                    self.reference_number = scans_global_scan_id
+                    self.reference_scan = self.reference.scan()
+                if not self.reference.channels or det_idx == self.reference.channels[0]:
+                    self.table_result.insertData(det_idx, scans_global_scan_id, None, None, metadata)
 
         # Keep the chosen channel when all detectors are acquiring. A results
         # tab with no live reference would otherwise leave the graph blank.
@@ -239,7 +248,7 @@ class ScanEvents:
             if which_detector:
                 self.table_tabs.setCurrentIndex(det_idx + 1)
             elif (self.table_tabs.currentIndex() > len(self.table_list)
-                  or (self.table_tabs.currentIndex() == 0 and not self.reference_active)):
+                  or (self.table_tabs.currentIndex() == 0 and self.reference_scan is None)):
                 self.table_tabs.setCurrentIndex(1)
         self.table_list[det_idx].insertData(
             det_idx, self.global_scan_id, None, None, metadata)
@@ -270,8 +279,18 @@ class ScanEvents:
             table.markInsertFinished(index, scan_idx)
             if directory is not None:
                 table.mark_saved((scan_idx, index))
-            if (scan_idx, index) in self.table_result.store.records:
-                self.table_result.markInsertFinished(index, scan_idx)
+            key = (scan_idx, index)
+            if key in self.table_result.store.records:
+                derived = self.table_result.store.records[key]
+                raw = table.store.records[key]
+                if (self.reference_scan is not None and self.reference_number == scan_idx
+                        and not self.reference_scan.pending
+                        and len(derived["x"]) == len(raw["x"]) == len(self.reference_scan.reference.x)):
+                    self.table_result.markInsertFinished(index, scan_idx)
+                else:
+                    self.table_result.discard_partial(scan_idx)
+                    self.statusBar().showMessage("参考曲线点数不一致，已保留原始数据")
+        self.reference_scan = None
 
     def start_manual(self, axis, key):
         if self.manual_busy() or self.operations.busy:

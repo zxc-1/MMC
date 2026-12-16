@@ -9,6 +9,7 @@ from measurement.reporting import results
 from measurement.calibration_trace import csv_line
 from measurement.quality import boundary_checks
 from measurement.manual_log import read_scan,reference
+from measurement.scan_output import coordinates
 from utilities.scan_files import publish_csv
 
 
@@ -231,4 +232,8 @@ class ScanDialog(PlotReview):
         dest,_=QFileDialog.getSaveFileName(self,"导出当前曲线",str(self.path.parent/'curve.csv'),"CSV (*.csv)")
         if dest:
             header = f"# MMC {self.record['mode']} {self.record['id']}\n"
+            scan = self.record["scans"][self.curves.currentData()]
+            unit = coordinates(scan["axis"], scan.get("fixed", False))["x_unit"]
+            label = "Signal (pA)" if self.reference.currentData() is None else "Result"
+            header += f"# {scan['axis']} ({unit}),{label}\n"
             publish_csv(Path(dest), header + csv_line(self.record.get("wavelength_calibration")), self.output)

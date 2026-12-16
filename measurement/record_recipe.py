@@ -20,25 +20,6 @@ def _common(mapping, key, value, line, field):
     require(mapping.setdefault(key, value) == value, f"第 {line} 行 · {field}不一致")
 
 
-_STEP = re.compile(r"(?:步长|\bstep(?:\s+size)?\b)\s*[:=]?\s*", re.I)
-_VALUE = re.compile(r"(\d+(?:\.\d+)?)(?:\s*(?:nm|纳米))?(?=$|[\s,;，。()])", re.I)
-
-
-def _step(text, line):
-    marks = list(_STEP.finditer(text))
-    if not marks:
-        return None
-    message = f"第 {line} 行 · 无法识别波长步长，请使用 nm"
-    match = _VALUE.match(text, marks[0].end())
-    require(len(marks) == 1 and match, message)
-    tail = text[match.end():].lstrip()
-    if not match[0].lower().endswith(("nm", "纳米")):
-        require(not re.match(r"[a-zA-ZµμÅ%/]|毫米|微米|厘米|米", tail), message)
-    value = float(match[1])
-    require(isfinite(value) and value > 0, message)
-    return value
-
-
 def read_recipe(path):
     from measurement.legacy_import import decode_text, _read_log
     path = Path(path)
@@ -55,13 +36,7 @@ def read_recipe(path):
     day, _, sample, size = identity
     positions, polarizers, slit_values = {}, {}, {}
     numbers, keys = set(), set()
-    steps, defaults = {}, {}
-    for number, content in enumerate(lines, 1):
-        head_line = content.lstrip("# \t")
-        if re.match(r"scan\s*#?\s*\d+", head_line, re.I):
-            break
-        if _STEP.match(head_line):
-            _common(defaults, "step", _step(head_line, number), number, "全局波长步长")
+    steps = {}
     records = []
     for name, angle, repeat, scans in sections:
         require(name == identity and repeat in (None, 1), "一次只导入同一样品的一轮完整测试")
@@ -73,9 +48,7 @@ def read_recipe(path):
             require(key not in keys, f"第 {line} 行 · 同一测试条件重复")
             keys.add(key)
             content = lines[line-1].strip()
-            value = _step(content, line)
-            if value is not None:
-                _common(steps, scan.band, value, line, "波长步长")
+            steps[scan.band] = scan.step if scan.step is not None else 1
             head = _HEAD.match(content)
             slits = _SLITS.search(content)
             require(head, f"第 {line} 行 · 请注明样品轴、探测器轴及偏振器角度")
@@ -99,7 +72,7 @@ def read_recipe(path):
     title = " / ".join(f"{a:g}°" for a in angles)
     recipe.update(name=f"{sample} {size} · {title} · {day}", product=sample, angles=angles,
                   pols=pols, roles=roles, notes=f"来自 {path.name}　入口 / 出口狭缝 {widths[0]:g} / {widths[1]:g} mm",
-                  bands=[[a,b,steps.get((a,b),defaults.get("step",1)),filter_for(a,b)] for a,b in bands])
+                  bands=[[a,b,steps[(a,b)],filter_for(a,b)] for a,b in bands])
     # Do not silently reorder Scan numbers, even if their numeric order looks natural.
     for order in permutations(recipe["order"]):
         recipe["order"] = list(order)

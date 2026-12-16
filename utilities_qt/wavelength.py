@@ -72,10 +72,11 @@ class WavelengthPanel(QFrame):
         self.timer.start(45)
 
     def cancel(self):
+        if not self.jobs.cancel():
+            return
         self.cancelled = True
         self.stop.setEnabled(False)
         self.stage.setText("正在停止")
-        self.jobs.cancel()
 
     def receive(self, event):
         sweep, nm, value = event

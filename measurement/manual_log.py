@@ -31,8 +31,15 @@ def read_scan(path,index):
     scan=record['scans'][index]
     csv_path=path.parent/scan['path']
     require(csv_path.parent==path.parent and digest(csv_path)==scan['sha256'],"手动扫描文件校验失败")
+    points = []
     with csv_path.open(encoding='utf-8') as f:
-        points=[(float(x),float(y)) for x,y in csv.reader(line for line in f if not line.startswith('#'))]
+        for row in csv.reader(line for line in f if not line.startswith('#')):
+            if scan.get("point_positions"):
+                sample, detector, x, y = map(float, row)
+                require(math.isfinite(sample) and math.isfinite(detector), "手动扫描角度无效")
+            else:  # Includes pre-existing two-column theta2theta archives.
+                x, y = map(float, row)
+            points.append((x, y))
     require(len(points)==scan['total'] and all(math.isfinite(x) and math.isfinite(y)
             for x,y in points), "手动扫描数据不完整")
     return scan,points
@@ -67,7 +74,13 @@ class ScanLog:
             self.header=(f"# MMC {self.record['mode']} · {self.record['id']}\n"
                          f"# {event['axis']} ({self.coordinates['x_unit']}),Signal (pA)\n")
             self.header += csv_line(self.record["wavelength_calibration"])
-            self.file.write(self.header)
+            self.dual = self.coordinates["theta2theta"]
+            if self.dual:
+                self.file.write(f"# MMC {self.record['mode']} · {self.record['id']}\n"
+                                f"# Sample (deg),Detector (deg),Position ({self.coordinates['x_unit']}),Signal (pA)\n"
+                                + csv_line(self.record["wavelength_calibration"]))
+            else:
+                self.file.write(self.header)
             self.points=[]
             self.axis=event['axis']
             self.total=event['total']
@@ -75,6 +88,11 @@ class ScanLog:
             x,y=event['x'],event['current']
             require(self.file and math.isfinite(x) and math.isfinite(y) and
                     len(self.points)+1==event['index'],"扫描数据异常")
+            if self.dual:
+                pos = event["positions"]
+                sample, detector = pos["sample"], pos["detector"]
+                require(math.isfinite(sample) and math.isfinite(detector), "手动扫描角度无效")
+                self.file.write(f"{sample},{detector},")
             self.file.write(f"{x},{y}\n")
             self.points.append((x,y))
         elif kind=='end':
@@ -87,6 +105,8 @@ class ScanLog:
             self.dest.with_suffix('.part').rename(self.dest)
             scan=dict(path=self.dest.name,total=self.total,axis=self.axis,
                       sha256=digest(self.dest),fixed=event.get('fixed',False),positions=event['positions'])
+            if self.dual:
+                scan["point_positions"] = ["sample", "detector"]
             self.record['scans'].append(scan)
             save(self.path,self.record)
             require(read_scan(self.path,-1)[1]==self.points,"复读不一致")

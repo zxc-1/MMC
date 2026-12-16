@@ -147,6 +147,8 @@ class StationPort:
 
     def begin(self, command, total):
         self.scan = dict(axis=command.axis, total=total, directory=command.directory, fixed=command.fixed)
+        if command.fixed:
+            self.scan["fixed_position"] = command.args[0]
         self.first = True
         return self._event("begin", **self.scan)
 

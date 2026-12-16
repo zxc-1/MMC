@@ -211,6 +211,7 @@ class StationControls:
             from measurement.calibration_trace import manual_metadata
             metadata = dict(tstamp=datetime.now(), steps_per_value=axis["steps"],
                             **coordinates(event["axis"], event["fixed"]),
+                            axis=event["axis"], fixed_position=event.get("fixed_position"),
                             mm_per_nm=0, scan_id=idx,
                             **manual_metadata(key, self.station.profile, event.get("wavelength_calibration")))
             h.scan_data_begin(0,0,idx,metadata)
@@ -219,11 +220,8 @@ class StationControls:
                     h.scan_data_update(0,idx,0,x,y)
             elif self.points:
                 h.table_list[0].insertDataAt(0, idx, *zip(*self.points))
-            h.table_list[0].mark_saved((idx,0))
-            for table in (h.table_list[0], h.table_result):
-                if (idx,0) in table.store.records:
-                    table.markInsertFinished(0,idx)
-            h.global_scan_id += 1
+            h.scan_data_complete(1, idx, key)
+            h.table_list[0].mark_saved((idx, 0))
 
     def poll(self):
         h = self.host

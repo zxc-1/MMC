@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,QGro
     QComboBox,QMessageBox,QStackedWidget,QInputDialog,QFileDialog,
     QPlainTextEdit,QDialog,QStyle,QAction)
 from measurement.method import Library, plan, template, ROLES, load, require, now
-from measurement.workflow import Workflow
+from measurement.workflow import Workflow, progress
 from measurement.records import (MODE, SOURCES, STATE, history_entries, open_record, report_files, store_import, load_import)
 from utilities_qt.widgets import label, bar, table, panel, fill, ask, open_file
 from utilities_qt.result_ui import ResultDialog,ScanDialog
@@ -510,8 +510,8 @@ class RecipeControls(QGroupBox):
                                  +f"       {len(pts)} 点")
         else:
             self.readout.setText("")
-        done=sum(bool(a) for a in s.run['selected'])
-        self.progress.setValue(int(self.progress.maximum()*(done+(len(pts)/s.row['count'] if s.state=='scanning' else 0))/len(s.run['plan'])))
+        done, total, _ = progress(s)
+        self.progress.setValue(int(self.progress.maximum()*done/total))
         if hasattr(self,"workspace"):
             self.workspace.update_values()
 
@@ -552,6 +552,7 @@ class RecipeControls(QGroupBox):
         self.notice.setProperty('attention',state in ('confirm','fault','locked'))
         self.notice.style().polish(self.notice)
         self.retest.setVisible(review)
+        self.retest.setEnabled(review and self.workflow.can_retest(s))
         self.change.setVisible(review)
         self.save_run.setVisible(review)
         self.show_report.setVisible(review or state=='archived')
@@ -559,6 +560,10 @@ class RecipeControls(QGroupBox):
         self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum())
         for n,a in enumerate(r['selected']):
             count=r["plan"][n]["count"]
+            if n == r.get("retest_index"):
+                self.steps.item(n,6).setText(f"{len(s.points) if state == 'scanning' else 0} / {count}")
+                self.steps.item(n,7).setText("复测 · " + STATE[state])
+                continue
             self.steps.item(n,6).setText(f"{count if a else 0} / {count}")
             self.steps.item(n,7).setText("已核验" if a else (STATE[state] if i==n else "待测"))
         self.steps.selectRow(i)
@@ -614,7 +619,7 @@ class RecipeControls(QGroupBox):
         require(i>=0,"选择要重新采集的曲线")
         reason,ok=QInputDialog.getText(self,"复测",f"第 {i+1} 条的复测原因")
         if ok:
-            self.session.retest(i,reason)
+            self.workflow.retest(i,reason)
             self.refresh()
 
     def select(self):

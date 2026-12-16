@@ -102,6 +102,7 @@ class Session:
             station.release('run')
 
     def bind(self, path):
+        from measurement.legacy_import import csv_header_mode
         require(self.state=='file' and self.source=='file','当前未等待文件')
         match=re.fullmatch(r'(\d{14})_det-(\d+)_(\d+)\.csv',path.name,re.I)
         require(match,'请选择原版 MMC 的 det CSV')
@@ -112,7 +113,10 @@ class Session:
         require(self.run.get('detector',match[2])==match[2], "同一次测量须使用同一探测器")
         pts=[]
         for line in buf.decode("utf-8-sig").splitlines():
-            if not line.strip() or line.lstrip().startswith('#'):
+            if not line.strip():
+                continue
+            if line.lstrip().startswith('#'):
+                csv_header_mode(line, "LIVE")
                 continue
             x,y=map(float,line.split(','))
             pts.append((x,y))
@@ -152,6 +156,8 @@ class Session:
             last = self.run["attempts"][-1] if self.run["attempts"] else {}
             points = self.points if last.get("index") == self.run["cursor"] else []
             remaining = next((i+1 for i, a in enumerate(self.run["selected"]) if not a), None)
+            if "retest_index" in self.run:
+                remaining = self.run["retest_index"] + 1
             event.update(points=len(points), last_nm=points[-1][0] if points else None,
                          attempt=last.get("id"), calibration_id=self.calibration_id,
                          resume_step=remaining if state in ("fault", "paused") else None,
@@ -164,7 +170,7 @@ class Session:
         require(self.state=='ready', "本次任务已启动")
         self.prepare()
 
-    def prepare(self):
+    def prepare(self, retest_reason=None):
         from measurement.optics import detector_only, next_reference
         r = self.row
         profile = self.run.get("profile") if self.source == "serial" else None
@@ -182,11 +188,14 @@ class Session:
                                         for k,label in labels.items() if self.before.get(k)!=r[k])
         if self.before.get("role") != r["role"]:
             self.prompt = "    ·    ".join(filter(None, (self.prompt, ROLES[r["role"]])))
-        self.set_state("confirm", "待确认    "+(self.prompt or ROLES[r["role"]]))
+        prefix = f"复测 · {retest_reason}    " if retest_reason else ""
+        self.set_state("confirm", prefix+"待确认    "+(self.prompt or ROLES[r["role"]]))
 
     def accept_switch(self):
         require(self.state=='confirm', "当前无需确认")
         require(self.source!='serial' or self.device is not None, "当前设备尚未接入")
+        if "retest_index" in self.run and self.source == "serial":
+            self._check_retest_station(self.station)
         self.before = self.manual_target
         self.points = []
         if self.source != "file":
@@ -337,7 +346,10 @@ class Session:
         self._check_commit()
         self.active.update(attempt)
         i = self.run['cursor']
-        self.run['selected'][i] = self.active.copy()
+        previous = self.run["selected"][i]
+        retest = "retest_index" in self.run
+        if not retest:
+            self.run['selected'][i] = self.active.copy()
         try:
             self.set_state("saved", '曲线已核验')
             self._check_commit()
@@ -345,10 +357,19 @@ class Session:
                 self.guard.close()
                 self.guard.check()
                 self.guard = None
+            if retest:
+                # Commit the replacement and the return to review in the same snapshot.
+                self.run["selected"][i] = self.active.copy()
+                del self.run["retest_index"]
+                self.set_state("review", "复测完成，待复核")
         except Exception:
-            self.run['selected'][i]=None
+            self.run["selected"][i] = previous
+            if retest:
+                self.run["retest_index"] = i
             raise
         self.active = None
+        if retest:
+            return
         if None in self.run['selected']:
             self.run['cursor']=self.run['selected'].index(None)
             if self.pausing or self.pause_requested.is_set():
@@ -419,7 +440,9 @@ class Session:
 
     def stop(self):
         require(self.state not in ('archived','stopped'),"已经结束")
-        self.cancel.set()
+        retest = "retest_index" in self.run
+        if not retest or self.state == "scanning":
+            self.cancel.set()
         if self.guard:
             guard = self.guard
             self._close_guard()
@@ -432,6 +455,21 @@ class Session:
             self.abort('stopping','停止中，等待现场核验')
             return
         self.disconnect()
+        if retest:
+            index = self.run.pop("retest_index")
+            previous = self.state
+            self.cancel.clear()
+            count = len(self.run["events"])
+            try:
+                self.abort("review", "复测已取消，保留原选用结果")
+            except Exception:
+                self.run["retest_index"] = index
+                self.run["state"] = "fault" if previous == "scanning" else previous
+                del self.run["events"][count:]
+                raise
+            self.pausing = False
+            self.pause_requested.clear()
+            return
         self.abort('stopped','操作员终止本次测量')
 
     def resume(self):
@@ -439,7 +477,9 @@ class Session:
         for a in self.run['selected']:
             if a:
                 self.read(a)
-        if None not in self.run['selected']:
+        if "retest_index" in self.run:
+            self.run["cursor"] = self.run["retest_index"]
+        elif None not in self.run['selected']:
             self.set_state('review','全部文件已核验')
             return
         self.before={}
@@ -456,18 +496,44 @@ class Session:
         for a in self.run['attempts']:
             if a['state']=='pending':
                 a.update(state='interrupted', ended=now())
-        if None in self.run['selected']:
+        if "retest_index" in self.run:
+            self.run["cursor"] = self.run["retest_index"]
+        elif None in self.run['selected']:
             self.run['cursor']=self.run['selected'].index(None)
         self.set_state('fault','中断后重新打开，请重新核对设备和样品')
 
-    def retest(self, index, reason):
-        require(self.state=='review' and reason.strip(),"请填写复测原因")
+    def check_retest(self, station=None):
+        require(self.state == "review", "请先完成采集")
+        if self.source == "serial":
+            self._check_retest_station(self.station or station)
+
+    def _check_retest_station(self, station):
+        require(station is not None, "请先连接设备并核实三轴位置")
+        station.preflight(self.run["profile"], self.run["recipe"], self.run["plan"])
+        previous = self.run.get("wavelength_calibration")
+        calibration = station.calibration
+        require(previous and calibration and previous["correction"] == calibration["correction"],
+                "波长校准已变化，请新建 Run")
+
+    def retest(self, index, reason, *, station=None):
+        self.check_retest(station)
+        require(reason.strip(),"请填写复测原因")
+        require(type(index) is int and 0 <= index < len(self.run["plan"]), "请选择要复测的扫描")
+        self.series()
+        previous = self.run["cursor"]
+        count = len(self.run["events"])
         self.run['cursor']=index
-        self.run['selected'][index]=None
+        self.run["retest_index"] = index
         self.before={}
         self.pausing=False
-        self.set_state('ready','复测 · '+reason)
-        self.begin()
+        self.pause_requested.clear()
+        try:
+            self.prepare(retest_reason=reason)
+        except Exception:
+            self.run.pop("retest_index")
+            self.run.update(cursor=previous, state="review")
+            del self.run["events"][count:]
+            raise
 
     def select(self, key, reason):
         require(self.state=='review' and reason.strip(),"请填写改选原因")

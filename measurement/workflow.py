@@ -122,6 +122,19 @@ class Workflow:
     def attempts(self, row):
         return [a for a in self.session.run["attempts"] if a["state"] == "valid" and a["index"] == row]
 
+    def can_retest(self, session):
+        if session.source == "serial" and self.simulated:
+            return False
+        try:
+            session.check_retest(self.station)
+        except ValueError:
+            return False
+        return True
+
+    def retest(self, index, reason):
+        require(self.session.source != "serial" or not self.simulated, "请在已连接设备的工作台复测")
+        self.session.retest(index, reason, station=self.station)
+
     def archive(self):
         self.session.archive()
         self.reset()
@@ -136,5 +149,6 @@ def progress(session):
     """Point counts for both the live Run and the last worker snapshot."""
     plan = session.run["plan"]
     active = len(session.points) if session.state == "scanning" else 0
-    complete = sum(row["count"] for row, entry in zip(plan, session.run["selected"]) if entry)
+    complete = sum(row["count"] for i, (row, entry) in enumerate(zip(plan, session.run["selected"]))
+                   if entry and i != session.run.get("retest_index"))
     return complete + active, sum(row["count"] for row in plan), active

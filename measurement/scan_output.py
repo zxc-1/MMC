@@ -100,7 +100,7 @@ class ScanOutput:
                 if dest.exists():
                     dest = dest.with_name(base + "_" + uuid4().hex + "_data.csv")
                 unit = metadata.get("position_unit", "nm")
-                columns = f"Position ({unit}),Position minus offset ({unit}),Signal"
+                columns = f"Position ({unit}),Mechanical position ({unit}),Signal"
                 if metadata.get("theta2theta"):
                     columns = "Sample theta (deg),Detector angle (deg),Signal"
                 self._raw[index] = self._open(dest, (
@@ -110,7 +110,8 @@ class ScanOutput:
 
     def point(self, index, position, offset, x, signal, detector_angle=None):
         if index in self._raw:
-            second = position - offset if detector_angle is None else detector_angle
+            # MotionController.get_position() has already subtracted this axis offset.
+            second = position + offset if detector_angle is None else detector_angle
             self._raw[index].write(f"{position},{second},{signal:e}\n")
         if index in self._detector:
             self._detector[index].write(f"{float(x)},{float(signal)}\n")

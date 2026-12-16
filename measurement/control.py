@@ -68,7 +68,7 @@ class DeviceControl:
     def stop(self):
         session = self.session
         if self.station and self.station.owner == "calibrate":
-            self.station.cancel.set()
+            self.station.request_cancel("calibrate")
             return "manual"
         if session is not None:
             if session.state not in ("stopped", "locked", "stopping", "review", "archived"):

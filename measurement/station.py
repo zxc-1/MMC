@@ -16,16 +16,32 @@ class Station:
         self.marker = root/'station-active.json' if root else None
         self.locked = bool(self.marker and self.marker.exists())
         self._mutex = Lock()
+        self._ticket = None
         self.sim_position = PARK.copy()
 
     def claim(self, owner):
         with self._mutex:
             require(self.owner is None, "设备正在使用，请等待任务退出")
             require(not self.locked, "位置未确认，请先核验设备")
-            self.owner = owner
-            if self.cancel.is_set():
-                self._calibration = None
+            if self.cancel.is_set() and self.bench is not None:
+                self.locked = True
+                raise ValueError("停止未确认，请断开并核验设备")
+            if owner == "manual" and getattr(self.bench, "wave_shift", 0):
+                require(self.calibration, "波长补偿与校准记录不符，请重新校准")
             self.cancel.clear()
+            self.owner = owner
+            self._ticket = object()
+            return self._ticket
+
+    def request_cancel(self, owner, ticket=None):
+        """A queued UI stop must never cross a release/claim boundary."""
+        with self._mutex:
+            if self.owner != owner or self._ticket is None:
+                return False
+            if ticket is not None and ticket is not self._ticket:
+                return False
+            self.cancel.set()
+            return True
 
     def connect(self, profile):
         self.claim('connect')
@@ -119,11 +135,16 @@ class Station:
     def release(self, owner):
         with self._mutex:
             require(self.owner == owner, "设备占用状态不一致")
-            try:
-                if self.bench and (self.cancel.is_set() or not self.bench.ready):
-                    self.locked = True
-                    self._close()
-            finally:
+            self._ticket = None
+            if not self.bench or (not self.cancel.is_set() and self.bench.ready):
+                self.owner = None
+                return
+            self.locked = True
+        # Keep ownership during I/O without blocking a late stop in Qt.
+        try:
+            self._close()
+        finally:
+            with self._mutex:
                 self.owner = None
 
     def _close(self):
@@ -140,7 +161,7 @@ class Station:
                 self.marker.unlink(missing_ok=True)
 
     def needs_park(self):
-        if self.locked or not self.bench or not self.bench.ready:
+        if self.locked or self.cancel.is_set() or not self.bench or not self.bench.ready:
             return False
         try:
             return any(self.bench.pos.get(k) != _steps(self.profile["axes"][k], v)

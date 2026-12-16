@@ -89,7 +89,8 @@ class StationTasks:
         require(self.thread is None, "请等待上次操作退出")
         self.task = ManualTask(self.operations, False)
         try:
-            self.station.claim(owner)
+            self.owner = owner
+            self.ticket = self.station.claim(owner)
             try:
                 self._start(action, *args)
             except Exception:
@@ -104,7 +105,8 @@ class StationTasks:
         require(self.thread is None, "请等待上次操作退出")
         self.task = ManualTask(self.operations, queued)
         try:
-            self.station.claim('manual')
+            self.owner = 'manual'
+            self.ticket = self.station.claim(self.owner)
         except Exception:
             self.task.finish()
             self.task = None
@@ -149,7 +151,8 @@ class StationTasks:
 
     def cancel(self):
         if self.task is not None:
-            self.station.cancel.set()
+            return self.station.request_cancel(self.owner, self.ticket)
+        return False
 
     def poll(self, receive):
         if self.thread is None:

@@ -390,8 +390,8 @@ class HistoryPage(QWidget):
         review = bool(self.session and self.session.state == "review")
         self.archive.setVisible(review)
         self.archive.setEnabled(review and not self.exporting)
-        self.retest.setEnabled(review and not self.exporting and r.session in (None, self.session))
-        self.change.setEnabled(self.retest.isEnabled())
+        self.change.setEnabled(review and not self.exporting and r.session in (None, self.session))
+        self.retest.setEnabled(self.change.isEnabled() and r.workflow.can_retest(self.session))
         self.tabs.setCurrentIndex(0 if self.series else 1)
         self.display.empty_state.setText("无有效扫描")
         if self.series:
@@ -594,8 +594,8 @@ class HistoryPage(QWidget):
         self.export.setEnabled(bool(self.series))
         review = bool(self.session and self.session.state == "review")
         self.archive.setEnabled(review)
-        self.retest.setEnabled(review and self.recipe.session in (None, self.session))
-        self.change.setEnabled(self.retest.isEnabled())
+        self.change.setEnabled(review and self.recipe.session in (None, self.session))
+        self.retest.setEnabled(self.change.isEnabled() and self.recipe.workflow.can_retest(self.session))
         if self.path == job.path:
             job.sync(self.session)
             if self.active and job.saved:
@@ -648,6 +648,7 @@ class HistoryPage(QWidget):
     def retest_record(self):
         index = self.raw.currentRow()
         require(index >= 0, "请选择一条扫描")
+        require(self.recipe.workflow.can_retest(self.session), "请先连接设备并核对机台与波长校准")
         self.resume_record()
         self.recipe.steps.selectRow(index)
         self.recipe.repeat()
