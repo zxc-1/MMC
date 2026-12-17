@@ -33,9 +33,15 @@ def numeric(value,title,integer=False):
 class ProfileDialog(QDialog):
     def __init__(self,parent,profile):
         super().__init__(parent)
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         p=profile or load(Path(__file__).resolve().parents[1]/'measurement'/'example-machine.json')
-        self.setWindowTitle("MMC   /   机台与校准档案")
+        self.setWindowTitle("MMC  ·  机台与校准档案")
         self.resize(900,640)
+        self._apply_theme = lambda: self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
         box=QVBoxLayout(self)
         self.tabs=QTabWidget()
         box.addWidget(self.tabs)

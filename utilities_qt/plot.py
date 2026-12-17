@@ -28,8 +28,71 @@ from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationTool
 
 # Sets up the navigation toolbar for the graph.
 from PyQt5.QtWidgets import QLabel, QSizePolicy, QMenu, QToolButton
-from PyQt5.QtCore import Qt, QSize
+from PyQt5.QtCore import Qt, QSize, QRect
+from PyQt5.QtGui import QColor, QFont, QPainter, QPen
 from matplotlib.ticker import MaxNLocator
+
+
+_EMPTY_HINTS = {
+    "等待扫描": "在左侧配置扫描参数后点击「开始扫描」",
+    "等待采集": "完成准备并启动配方后，实时绘制 VUV 光谱曲线",
+    "未选择记录": "在下方记录表中选择条目查看曲线，勾选可叠加比较",
+    "暂无计算结果": "启用参考运算并完成扫描后，在此查看计算曲线",
+    "暂无测量记录": "完成一次测量或点击「导入旧测量」查看归档数据",
+    "无有效扫描": "当前记录未包含可绘制的有效扫描数据",
+    "数据不可用": "请核对原始测量文件完整性或切换其他记录",
+    "正在准备校准": "正在定位至 158–162 nm 扫描并校准 160.8 nm 参考峰",
+}
+
+
+class EmptyPlotLabel(QLabel):
+    """Refined scientific empty-state overlay that stays 100% API-compatible with QLabel."""
+
+    def paintEvent(self, event):
+        from utilities_qt import theme
+        from utilities_qt.appearance import glyph
+        p = theme.palette()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        cy = h // 2
+        compact = h < 170
+        title = self.text()
+        subtitle = "" if compact else _EMPTY_HINTS.get(title, "")
+
+        # Centered subtle optical waveform emblem
+        badge_size = 44 if compact else 52
+        top_offset = -30 if subtitle else -18
+        badge_rect = QRect((w - badge_size) // 2, cy + top_offset - badge_size // 2, badge_size, badge_size)
+        painter.setPen(QPen(QColor(p["border"]), 1.0))
+        painter.setBrush(QColor(p["elevated"]))
+        painter.drawRoundedRect(badge_rect, badge_size // 2, badge_size // 2)
+        icon_size = 20 if compact else 24
+        pix = glyph("wave", p["accent"]).pixmap(icon_size, icon_size)
+        painter.drawPixmap(
+            badge_rect.center().x() - icon_size // 2 + 1,
+            badge_rect.center().y() - icon_size // 2 + 1,
+            pix,
+        )
+
+        # Title
+        title_font = QFont(self.font())
+        title_font.setPixelSize(14 if compact else 15)
+        title_font.setWeight(QFont.DemiBold)
+        painter.setFont(title_font)
+        painter.setPen(QColor(p["text2"]))
+        title_y = badge_rect.bottom() + (10 if compact else 14)
+        painter.drawText(QRect(24, title_y, max(0, w - 48), 24), Qt.AlignHCenter | Qt.AlignVCenter, title)
+
+        # Subtitle
+        if subtitle:
+            sub_font = QFont(self.font())
+            sub_font.setPixelSize(12)
+            sub_font.setWeight(QFont.Normal)
+            painter.setFont(sub_font)
+            painter.setPen(QColor(p["text3"]))
+            painter.drawText(QRect(32, title_y + 24, max(0, w - 64), 22), Qt.AlignHCenter | Qt.AlignVCenter, subtitle)
+        painter.end()
 
 
 class NavigationToolbar(NavigationToolbar2QT):
@@ -39,10 +102,12 @@ class NavigationToolbar(NavigationToolbar2QT):
 
     def arrange(self):
         from utilities_qt.appearance import glyph
+        from utilities_qt import theme
+        p = theme.palette()
         actions = {a.text(): a for a in self.actions()}
         self.clear()
-        color = "#405b80"
-        self.cursor = self.addAction(glyph("target", "#1d62ed"), "定位读数", self.read)
+        color = p["icon"]
+        self.cursor = self.addAction(glyph("target", p["accent"]), "定位读数", self.read)
         self.cursor.setCheckable(True)
         self.cursor.setChecked(True)
         self.pan_tool = actions["Pan"]
@@ -51,21 +116,44 @@ class NavigationToolbar(NavigationToolbar2QT):
             actions[key].toggled.connect(self.sync_cursor)
         self.shrink = self.addAction(glyph("minus", color), "缩小", self.zoom_out)
         self.addAction(actions["Home"])
+        self.log_action = self.addAction("Log", self.toggle_log)
+        self.log_action.setCheckable(True)
+        self.log_action.setToolTip("切换对数 / 线性 Y 轴")
         self.divider = self.addSeparator()
         self.addAction(actions["Save"])
-        more = QToolButton()
-        more.setIcon(glyph("expand", color))
-        more.setToolTip("更多图表操作")
-        more.setPopupMode(QToolButton.InstantPopup)
-        more.setStyleSheet("QToolButton::menu-indicator {image:none;}")
-        menu = QMenu(more)
+        self.more_button = QToolButton()
+        self.more_button.setIcon(glyph("expand", color))
+        self.more_button.setToolTip("更多图表操作")
+        self.more_button.setPopupMode(QToolButton.InstantPopup)
+        self.more_button.setStyleSheet("QToolButton::menu-indicator {image:none;}")
+        menu = QMenu(self.more_button)
         for key in ("Back", "Forward", "Subplots", "Customize"):
             if key in actions:
                 action = actions[key]
                 action.setText(action.toolTip())
                 menu.addAction(action)
-        more.setMenu(menu)
-        self.more = self.addWidget(more)
+        self.more_button.setMenu(menu)
+        self.more = self.addWidget(self.more_button)
+
+    def toggle_log(self, checked):
+        from utilities_qt import theme
+        p = theme.palette()
+        ax = self.canvas.axes
+        if checked:
+            ys = [y for line in ax.lines for y in line.get_ydata()]
+            pos = [y for y in ys if y > 0]
+            if ys and len(pos) == len(ys):
+                ax.set_yscale("log")
+            else:
+                thresh = max(min(pos) if pos else 1e-3, 1e-6)
+                ax.set_yscale("symlog", linthresh=thresh)
+            ax.grid(True, which="minor", axis="y", color=p["plot_grid_minor"], linewidth=0.55)
+        else:
+            ax.set_yscale("linear")
+            ax.grid(False, which="minor", axis="y")
+        if hasattr(self.canvas, "spectrum"):
+            self.canvas.spectrum.refresh()
+        self.canvas.draw_idle()
 
     def compact(self, compact):
         for action in (self.pan_tool, self.shrink, self.divider, self.more):
@@ -98,13 +186,17 @@ class MplCanvas(FigureCanvasQTAgg):
     """Single trace by default. Multi-series overlays are explicit comparisons."""
 
     def __init__(self, parent=None, width=5, height=4, dpi=100, xlabel="Wavelength (nm)", ylabel="Signal (pA)"):
-        fig = Figure(figsize=(width, height), dpi=dpi, tight_layout={"pad": .65, "rect": (0, 0, .975, .976)})
+        from utilities_qt import theme
+        p = theme.palette()
+        fig = Figure(figsize=(width, height), dpi=dpi, facecolor=p["plot_bg"],
+                     tight_layout={"pad": .65, "rect": (0, 0, .975, .976)})
         super().__init__(fig)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         self.setMinimumSize(235, 145)
         self.axes = fig.add_subplot(111)
+        self.axes.set_facecolor(p["plot_bg"])
         self.xlabel, self.ylabel = xlabel, ylabel
-        self.colors = ("#087b9e", "#ba5d12", "#6456bf", "#258655", "#b33d66")
+        self.colors = p["plot_colors"]
         self.lines = {}
         self._points = []
         self._empty = None
@@ -112,35 +204,67 @@ class MplCanvas(FigureCanvasQTAgg):
         from utilities_qt.appearance import glyph
         icons = {"Home":"fit", "Back":"back", "Forward":"forward", "Pan":"pan",
                  "Zoom":"zoom", "Save":"download", "Subplots":"config", "Customize":"wave"}
-        self.toolbar.setIconSize(QSize(18,18))
+        self.toolbar.setIconSize(QSize(17,17))
         self.toolbar.setMovable(False)
         for action in self.toolbar.actions():
             tip = {"Home":"还原视图", "Back":"后退", "Forward":"前进", "Pan":"平移",
                    "Zoom":"框选缩放", "Save":"保存图片", "Subplots":"图表布局", "Customize":"曲线样式"}
             if action.text() in tip:
                 action.setToolTip(tip[action.text()])
-                action.setIcon(glyph(icons[action.text()], "#304e75"))
+                action.setIcon(glyph(icons[action.text()], p["icon"]))
         self.toolbar.arrange()
         self.reset_axes()
         from utilities_qt.spectrum import Spectrum
         self.spectrum = Spectrum(self)
 
+    def apply_theme(self):
+        from utilities_qt import theme
+        from utilities_qt.appearance import glyph
+        p = theme.palette()
+        self.colors = p["plot_colors"]
+        self.figure.set_facecolor(p["plot_bg"])
+        self.axes.set_facecolor(p["plot_bg"])
+        for i, line in enumerate(self.axes.lines):
+            line.set_color(self.colors[i % len(self.colors)])
+        if hasattr(self, "spectrum"):
+            self.spectrum.retheme()
+        icons = {"Home":"fit", "Back":"back", "Forward":"forward", "Pan":"pan",
+                 "Zoom":"zoom", "Save":"download", "Subplots":"config", "Customize":"wave"}
+        for action in self.toolbar.actions():
+            if action is self.toolbar.cursor:
+                action.setIcon(glyph("target", p["accent"]))
+            elif action is self.toolbar.shrink:
+                action.setIcon(glyph("minus", p["icon"]))
+            elif action.text() in icons:
+                action.setIcon(glyph(icons[action.text()], p["icon"]))
+        if hasattr(self.toolbar, "more_button"):
+            self.toolbar.more_button.setIcon(glyph("expand", p["icon"]))
+        if self._empty is not None:
+            self._empty.update()
+        self.draw_idle()
+
     def reset_axes(self):
+        from utilities_qt import theme
+        p = theme.palette()
         self.lines.clear()
         self._points = []
         ax = self.axes
         ax.clear()
+        self.figure.set_facecolor(p["plot_bg"])
+        ax.set_facecolor(p["plot_bg"])
         ax.set_axisbelow(True)
-        ax.grid(visible=True, color="#e4ebf2", linewidth=.8)
-        ax.tick_params(axis="both", length=0, pad=7, labelsize=9, colors="#52667d")
+        ax.grid(visible=True, color=p["plot_grid"], linewidth=.8)
+        ax.tick_params(axis="both", length=0, pad=7, labelsize=9, colors=p["plot_axis"])
         for key, spine in ax.spines.items():
-            spine.set_color("#d8e2ed")
+            spine.set_color(p["plot_spine"])
             spine.set_visible(key in ("left", "bottom"))
         ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=6))
-        ax.set_xlabel(self.xlabel, color="#405975", fontsize=9, labelpad=10)
-        ax.set_ylabel(self.ylabel, color="#405975", fontsize=9, labelpad=10)
+        ax.set_xlabel(self.xlabel, color=p["plot_axis"], fontsize=9, labelpad=10)
+        ax.set_ylabel(self.ylabel, color=p["plot_axis"], fontsize=9, labelpad=10)
         ax.margins(x=.03, y=.12)
+        if hasattr(self.toolbar, "log_action"):
+            self.toolbar.log_action.setChecked(False)
         self.toolbar.update()
         self.axes.set_axis_off()
         if hasattr(self,"spectrum"):
@@ -201,7 +325,15 @@ class MplCanvas(FigureCanvasQTAgg):
             self.lines[key], = self.axes.plot(xs, ys, label=title, linewidth=1.9,
                 marker="o" if len(xs)==1 else "", color=self.colors[index % len(self.colors)])
         if len(data) > 1:
-            self.axes.legend(frameon=False, fontsize=8, ncol=min(3,len(data)))
+            from utilities_qt import theme
+            p = theme.palette()
+            leg = self.axes.legend(
+                frameon=True, fontsize=8.5, ncol=min(3, len(data)),
+                facecolor=p["plot_legend_bg"], edgecolor=p["plot_legend_ec"],
+                framealpha=0.92, borderpad=0.5, labelspacing=0.35,
+            )
+            for text in leg.get_texts():
+                text.set_color(p["text2"])
         self.spectrum.refresh()
         self.draw_idle()
 
@@ -218,7 +350,7 @@ class MeasurementPlot:
         self.changed = None
         self.canvas = MplCanvas(tabs)
         from PyQt5.QtWidgets import QVBoxLayout
-        self.empty_state = QLabel("等待扫描", self.canvas)
+        self.empty_state = EmptyPlotLabel("等待扫描", self.canvas)
         self.empty_state.setObjectName("emptyPlot")
         self.empty_state.setAlignment(Qt.AlignCenter)
         self.empty_state.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -271,7 +403,12 @@ class MeasurementPlot:
     def release(self, owner):
         self.state.release(owner)
         self.canvas.toolbar.compact(False)
-        self.plot_layout.insertWidget(1, self.canvas, 1)
+        header_index = next(
+            (i for i in range(self.plot_layout.count())
+             if self.plot_layout.itemAt(i).layout() is self.header),
+            0,
+        )
+        self.plot_layout.insertWidget(header_index + 1, self.canvas, 1)
         self.header.addWidget(self.canvas.toolbar)
         self.canvas.show()
         self.empty_state.setText(self._empty_text)

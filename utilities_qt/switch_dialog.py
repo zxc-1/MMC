@@ -1,8 +1,23 @@
 """Operator acknowledgement at an existing Session confirmation boundary."""
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialog, QGridLayout, QPushButton, QVBoxLayout
-from utilities_qt.widgets import label, bar
+from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QPushButton, QVBoxLayout
+from utilities_qt.widgets import label, bar, dot, tint_dot
 from measurement.method import ROLES
+
+
+def _format_value(key, data):
+    if not data or key not in data:
+        return ""
+    value = data[key]
+    if key == "placement":
+        role = data.get("role")
+        return (ROLES[role] + " · " + str(value)) if role in ROLES else str(value)
+    if key == "pol":
+        text = str(value) + " 偏振"
+        if "polarizer" in data:
+            text += f"  {data['polarizer']:g}°"
+        return text
+    return str(value)
 
 
 class SwitchDialog(QDialog):
@@ -10,43 +25,82 @@ class SwitchDialog(QDialog):
 
     def __init__(self, recipe):
         super().__init__(recipe.view.parent)
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         self.recipe = recipe
-        self.setWindowTitle("MMC   /   暂停采集")
+        self.setWindowTitle("MMC  ·  光路切换确认")
         self.setWindowModality(Qt.WindowModal)
-        self.setFixedWidth(440)
-        self.setStyleSheet("""
-            QDialog {background:white;}
-            QLabel#warning {font-size:20px; font-weight:600; color:#933c05;
-                background:#fff1d7; border-left:4px solid #ed9506; padding:15px;}
-            QLabel#action {font-size:18px; font-weight:600; color:#143251; padding:4px;}
-            QPushButton {min-height:30px;}
-            QPushButton#cancelRun {color:#bf263c; border:1px solid #f1b4bf;}
-        """)
+        self.setFixedWidth(496)
+        self.warn_dot = dot(theme.palette()["warn"])
+        def _apply_switch_theme():
+            self.setStyleSheet(font_rule() + theme.qss_dialog())
+            tint_dot(self.warn_dot, theme.palette()["warn"])
+        self._apply_theme = _apply_switch_theme
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
         self.token = None
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24,24,24,22)
-        layout.setSpacing(12)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Header band
+        head = QFrame()
+        head.setObjectName("switchHead")
+        head_box = QVBoxLayout(head)
+        head_box.setContentsMargins(24, 18, 24, 16)
+        head_box.setSpacing(6)
         self.banner = label("等待人工切换", "warning")
-        self.detail = label()
+        title_row = bar(self.warn_dot, self.banner, None)
+        title_row.setSpacing(9)
+        head_box.addLayout(title_row)
+        self.detail = label("", "hint")
         self.detail.setWordWrap(True)
-        layout.addWidget(self.banner)
-        layout.addWidget(self.detail)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(16)
-        grid.setVerticalSpacing(8)
+        head_box.addWidget(self.detail)
+        root.addWidget(head)
+
+        # Body diff cards
+        body = QVBoxLayout()
+        body.setContentsMargins(24, 18, 24, 18)
+        body.setSpacing(10)
         self.cells = {}
-        for index, (key, name) in enumerate(self.fields):
-            caption, target = label(name, "hint"), label("", "action")
+        for key, name in self.fields:
+            card = QFrame()
+            card.setObjectName("diffCard")
+            row = QHBoxLayout(card)
+            row.setContentsMargins(14, 11, 14, 11)
+            row.setSpacing(10)
+            caption = label(name, "hint")
+            caption.setFixedWidth(68)
+            prior = label("", "priorValue")
+            arrow = label("→", "arrowGlyph")
+            target = label("", "action")
             target.setWordWrap(True)
             target.setTextFormat(Qt.PlainText)
-            self.cells[key] = (caption, None, None, target)
-            grid.addWidget(caption, index, 0)
-            grid.addWidget(target, index, 1)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
+            row.addWidget(caption)
+            row.addStretch()
+            row.addWidget(prior)
+            row.addWidget(arrow)
+            row.addWidget(target)
+            self.cells[key] = (caption, card, (prior, arrow), target)
+            body.addWidget(card)
+
         self.positions = label("", "hint")
         self.positions.setWordWrap(True)
-        layout.addWidget(self.positions)
+        body.addWidget(self.positions)
+        guard_note = label("请核对现场光学部件已到位；为防止误触，已禁用回车键确认。", "note")
+        guard_note.setWordWrap(True)
+        body.addSpacing(2)
+        body.addWidget(guard_note)
+        root.addLayout(body)
+
+        # Anchored footer dock
+        foot = QFrame()
+        foot.setObjectName("dialogFooter")
+        foot_row = QHBoxLayout(foot)
+        foot_row.setContentsMargins(24, 14, 24, 14)
+        foot_row.setSpacing(10)
         self.stop = QPushButton("停止测量")
         self.stop.setObjectName("cancelRun")
         self.stop.clicked.connect(recipe.view.stop_measurement)
@@ -55,10 +109,15 @@ class SwitchDialog(QDialog):
         self.confirm = QPushButton("已完成，继续")
         self.confirm.setObjectName("primary")
         self.confirm.clicked.connect(self.acknowledge)
-        for b in (self.stop,self.later,self.confirm):
+        for b in (self.stop, self.later, self.confirm):
             b.setAutoDefault(False)
             b.setDefault(False)
-        layout.addLayout(bar(self.stop, None, self.later, self.confirm))
+            b.setCursor(Qt.PointingHandCursor)
+        foot_row.addWidget(self.stop)
+        foot_row.addStretch()
+        foot_row.addWidget(self.later)
+        foot_row.addWidget(self.confirm)
+        root.addWidget(foot)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Return, Qt.Key_Enter):
@@ -92,21 +151,22 @@ class SwitchDialog(QDialog):
                             f"请确认以下 {len(self.changed)} 项" if self.changed else "核对下一条扫描")
         mode = {"sim": "模拟", "serial": "实机", "file": "文件"}[s.source]
         self.detail.setTextFormat(Qt.PlainText)
-        self.detail.setText(f"{mode}　{s.run['cursor']+1}/{len(s.run['plan'])}　"
-                            f"{ROLES[s.row['role']]}　{row['angle']:g}°　{row['start']:g}–{row['stop']:g} nm")
+        self.detail.setText(f"{mode}  ·  第 {s.run['cursor']+1} / {len(s.run['plan'])} 条  ·  "
+                            f"{ROLES[s.row['role']]}  ·  {row['angle']:g}°  ·  {row['start']:g}–{row['stop']:g} nm")
         for key, _ in self.fields:
-            caption, _, _, target = self.cells[key]
-            caption.setVisible(key in self.changed and not single)
-            target.setVisible(key in self.changed)
-            value = row[key]
-            if key == "placement":
-                value = ROLES[row["role"]] + " · " + value
-            elif key == "pol":
-                value += " 偏振"
-                if "polarizer" in row:
-                    value += f"　{row['polarizer']:g}°"
-            target.setText(str(value))
-        self.positions.setText(s.run["sample"])
+            caption, card, (prior, arrow), target = self.cells[key]
+            visible = key in self.changed
+            card.setVisible(visible)
+            caption.setVisible(visible)
+            target.setVisible(visible)
+            old_text = _format_value(key, s.before)
+            new_text = _format_value(key, row)
+            show_diff = bool(old_text and old_text != new_text)
+            prior.setText(old_text)
+            prior.setVisible(show_diff)
+            arrow.setVisible(show_diff)
+            target.setText(new_text)
+        self.positions.setText(f"当前样品：{s.run['sample']}")
         self.positions.setTextFormat(Qt.PlainText)
         self.positions.setVisible(not self.changed)
         self.later.setFocus()

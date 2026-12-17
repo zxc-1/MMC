@@ -69,7 +69,27 @@ def configure(application):
     return ui
 
 
+def mono_family():
+    """Select the cleanest installed monospace face for tabular instrument numerals."""
+    available = set(QFontDatabase().families())
+    for candidate in ("SF Mono", "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono"):
+        if candidate in available:
+            return candidate
+    return QFontInfo(QFontDatabase.systemFont(QFontDatabase.FixedFont)).family()
+
+
 def font_rule():
     """Override legacy Designer font names within MMC's own window styles."""
     families = QApplication.font().families()
-    return 'QWidget { font-family: ' + ", ".join('"' + name + '"' for name in families) + '; }\n'
+    mono = mono_family()
+    return (
+        'QWidget { font-family: ' + ", ".join('"' + name + '"' for name in families) + '; }\n'
+        f'QLabel[mono="true"] {{ font-family: "{mono}", monospace; }}\n'
+    )
+
+
+def apply_mono(widget):
+    """Mark a numeric readout widget to render with tabular monospace figures."""
+    widget.setProperty("mono", True)
+    return widget
+

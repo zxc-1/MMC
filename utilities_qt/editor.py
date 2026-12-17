@@ -41,7 +41,7 @@ def _sequence(labels, selected):
 
 def _heading(text):
     label = QLabel(text)
-    label.setStyleSheet("color:#106e63; font-weight:600; padding:3px 0;")
+    label.setObjectName("sectionHeading")
     return label
 
 
@@ -175,8 +175,8 @@ class RecipeEditor(QDialog):
         self.tabs.currentChanged.connect(self._preview)
 
         self.error = QLabel(self)
+        self.error.setObjectName("errorText")
         self.error.setTextFormat(Qt.PlainText)
-        self.error.setStyleSheet("color:#ae3929;")
         self.error.setWordWrap(True)
         if embedded:
             self.error.hide()
