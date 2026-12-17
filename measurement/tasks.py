@@ -19,7 +19,7 @@ class ManualTask:
         guard = job.guard
         if not guard or not guard.expired or self.reported or not guard.try_close():
             return None
-        if job.stop_requested or not job.settings.simulated:
+        if self.operations is not None and (job.stop_requested or not job.settings.simulated):
             self.operations.motion_blocked = True
         self.reported = True
         return guard.message
@@ -66,13 +66,7 @@ class StationTasks:
             raise
 
     def connect(self, profile):
-        require(self.thread is None, "请等待上次操作退出")
-        self.station.claim('connect')
-        try:
-            self._start(self.station.open_claimed, profile)
-        except Exception:
-            self.station.release('connect')
-            raise
+        self._exclusive("connect", self.station.open_claimed, profile)
 
     def park(self):
         self._exclusive("park", self.station.park_claimed, self.heartbeat)
@@ -132,18 +126,19 @@ class StationTasks:
             from measurement.manual_control import execute, validate_commands
             # Check the whole plan before opening an operation or creating any log.
             # The port revalidates current step counts under its exclusive lock.
-            validate_commands(commands, settings, bench=s.bench, cancel=s.cancel)
-            with ScanLog(self.root, s.profile if s.bench else None, settings, commands,
-                         output=output, first_id=first_id, calibration=s.calibration) as log:
-                events = execute(s.bench, commands, settings, s.cancel, guard=guard)
-                with guard or nullcontext(), closing(events) as stream:
-                    for event in stream:
-                        log.accept(event)
-                        if not s.bench:
-                            s.sim_position=event['positions']
-                        if event["kind"] == "end":
-                            event = dict(event, wavelength_calibration=log.record["wavelength_calibration"])
-                        self.queue.put(event)
+            with guard or nullcontext():
+                validate_commands(commands, settings, bench=s.bench, cancel=s.cancel)
+                with ScanLog(self.root, s.profile if s.bench else None, settings, commands,
+                             output=output, first_id=first_id, calibration=s.calibration) as log:
+                    events = execute(s.bench, commands, settings, s.cancel, guard=guard)
+                    with closing(events) as stream:
+                        for event in stream:
+                            log.accept(event)
+                            if not s.bench:
+                                s.sim_position=event['positions']
+                            if event["kind"] == "end":
+                                event = dict(event, wavelength_calibration=log.record["wavelength_calibration"])
+                            self.queue.put(event)
         finally:
             if guard:
                 guard.close()

@@ -30,8 +30,16 @@ class LockIn:
 
     def close(self):
         if self.s is not None:
-            self.s.close()
-            self.s = None
+            try:
+                self.s.close()
+            finally:
+                self.s = None
+
+    def __del__(self):
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def check(self):
         if self.cancelled is not None and self.cancelled.is_set():
@@ -39,8 +47,11 @@ class LockIn:
 
     def query(self, command):
         self.check()
-        self.s.write(command)
-        raw = self.s.read(128).strip()
+        if hasattr(self.s, "query") and type(self.s).__name__ == "_SafeSerial":
+            raw = self.s.query(command, size=128, terminator=b"\n").strip()
+        else:
+            self.s.write(command)
+            raw = self.s.read(128).strip()
         self.check()
         if not raw:
             raise TimeoutError(f"{self.short_name()} {command.decode('ascii')} 无响应")
@@ -51,7 +62,11 @@ class LockIn:
             self.check()
             key, expected = command.split()
             self.s.write(command)
-            sleep(.1)
+            if self.cancelled is not None:
+                if self.cancelled.wait(.1):
+                    raise InterruptedError("已取消连接")
+            else:
+                sleep(.1)
             actual = self.query(key + b"?")
             if actual != expected:
                 raise RuntimeError(f"{self.short_name()} {command!r} verification failed ({actual!r})")

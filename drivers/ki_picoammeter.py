@@ -38,7 +38,10 @@ def _require(ok, message):
         raise ValueError(message)
 
 def parse_current(raw):
-    fields = raw.decode("ascii").strip().split(",")
+    try:
+        fields = raw.decode("ascii").strip().split(",")
+    except UnicodeDecodeError as exc:
+        raise ValueError("KI 6485 返回编码无效") from exc
     _require(len(fields)==3 and fields[0].endswith('A'),"KI 6485 返回格式或单位异常")
     current, stamp, status = float(fields[0][:-1]), float(fields[1]), float(fields[2])
     # 1 A is already far beyond the 6485 ranges. Reject corrupted records and
@@ -68,73 +71,48 @@ class KI_Picoammeter:
         # Connect and initialize communication.
         for port in ports_finder.find_serial_ports():
             if man_port is not None:
-                # If `man_port` is defined, only connect on that port. Otherwise, try each available.
                 if port != man_port:
                     continue
-            
-            # Get a SafeSerial connection on the port.
-            s = safe_serial.SafeSerial(port, 9600, timeout=1)
-            try:
-                weakref.finalize(s, safe_serial.safe_close, s)
-            except Exception:
-                log.error('Could not finalize SafeSerial connection.')
 
+            s = safe_serial.SafeSerial(port, 9600, timeout=1)
             log.info('Beginning search for Keithley Model 6485...')
             log.info('Trying port %s.'%(port))
-            
-            # Ask the device on this port for identification.
-            s.write(b'*IDN?')
-            buf = s.read(128).decode('utf-8').rstrip()
-            log.debug(buf)
 
-            # Report success and break loop if we have found the KI 6485. Otherwise,
-            # continue searching ports.
-            if 'KEITHLEY INSTRUMENTS INC.,MODEL 6485' in buf:
-                log.info("Keithley Model 6485 found.")
-                self.found = True
-                self.port = port
-                self.s = s
-                break
-            else:
+            try:
+                raw_id = s.query(b'*IDN?') if hasattr(s, 'query') else (s.write(b'*IDN?'), s.read(128))[1]
+                buf = raw_id.decode('ascii', errors='replace').rstrip()
+                log.debug(buf)
+                if 'KEITHLEY INSTRUMENTS INC.,MODEL 6485' in buf:
+                    log.info("Keithley Model 6485 found.")
+                    self.found = True
+                    self.port = port
+                    self.s = s
+                    break
                 log.error("Keithley Model 6485 not found.")
                 s.close()
+            except Exception:
+                s.close()
+                if man_port is not None:
+                    raise
 
         # Raise exception if KI 6485 not found.
-        if self.found == False:
+        if not self.found:
             raise RuntimeError('Could not find Keithley Model 6485!')
-        
-        # Log which port is being used.
+
         log.debug('Using port %s.'%(self.port))
-
-        # Set up and start up command sequence for the KI 6485.
-        self.s.write(b'SYST:ZCH ON')
-        sleep(0.1)
-
-        self.s.write(b'RANG 2e-9')
-        sleep(0.1)
-
-        self.s.write(b'INIT')
-        sleep(0.1)
-
-        self.s.write(b'SYST:ZCOR:ACQ') # acquire zero current
-        sleep(0.1)
-
-        self.s.write(b'SYST:ZCOR ON') # perform zero correction
-        sleep(0.1)
-
-        self.s.write(b'RANG:AUTO ON') # enable auto range
-        sleep(0.1)
-
-        self.s.write(b'SYST:ZCH OFF') # disable zero check
-        sleep(0.1)
-
-        self.s.write(b'SYST:ZCOR OFF') # disable zero correction
-        sleep(0.1)
-
-        self.s.write(b'AVER ON')
-        self.s.write(b'AVER:TCON REP')
-        # self.s.write(b'AVER:COUN %d\r'%(self.samples)) # enable averaging
-        self.set_samples(samples)
+        try:
+            self.s.write(b'RANG:AUTO ON')
+            sleep(0.1)
+            self.s.write(b'SYST:ZCH OFF')
+            sleep(0.1)
+            self.s.write(b'SYST:ZCOR OFF')
+            sleep(0.1)
+            self.s.write(b'AVER ON')
+            self.s.write(b'AVER:TCON REP')
+            self.set_samples(samples)
+        except Exception:
+            self.close()
+            raise
 
         log.debug('Init complete')
 
@@ -164,6 +142,8 @@ class KI_Picoammeter:
     def detect(self):
         if getattr(self, "_exchange", None):
             raw = self._exchange("meter", b"READ?")
+        elif hasattr(self.s, "query") and type(self.s).__name__ == "_SafeSerial":
+            raw = self.s.query(b"READ?", size=128, terminator=b"\n")
         else:
             self.s.write(b"READ?")
             raw = self.s.read(128)
@@ -171,12 +151,20 @@ class KI_Picoammeter:
             raise TimeoutError("KI 6485 reading timed out")
         return parse_current(raw)
 
+    def close(self):
+        if getattr(self, "s", None) is not None:
+            try:
+                self.s.close()
+            finally:
+                self.s = None
+
     def __del__(self):
         """ KI6485 destructor.
         """
-
-        if self.s is not None:
-            self.s.close()
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def short_name(self):
         """ Returns the short name of the device.

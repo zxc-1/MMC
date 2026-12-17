@@ -27,9 +27,10 @@ class Workflow:
                         and self.station.bench and self.station.bench.ready and self.station.calibration)
         return self.simulated
 
-    def _verify(self, run, check):
+    def _verify(self, run, check, *, indices=None):
         require(check is not None, "须确认机台起点")
-        self.station.preflight(run["profile"], run["recipe"], plan(run["recipe"]))
+        rows = run.get("plan") or plan(run["recipe"])
+        self.station.preflight(run["profile"], run["recipe"], rows, indices=indices)
         return check(deepcopy(run))
 
     def launch(self, index, fields, *, live, check):
@@ -71,7 +72,13 @@ class Workflow:
                 session.series()
             elif session.source == "serial" and session.state not in ("locked", "scanning", "stopping", "stopped"):
                 run = session.run
-                self.station.preflight(run["profile"], run["recipe"], run["plan"])
+                self.station.preflight(run["profile"], run["recipe"], run["plan"],
+                                       indices=session._remaining_indices())
+                previous = run.get("wavelength_calibration")
+                calibration = self.station.calibration
+                if run["attempts"]:
+                    require(previous and calibration and previous["correction"] == calibration["correction"],
+                            "波长校准已变化，请新建 Run")
             session.recover()
             self.session = RunTask(session) if self.background else session
             self._claim = claim
@@ -114,7 +121,7 @@ class Workflow:
         else:
             require(session.state == "confirm", "当前无需确认")
             if session.source == "serial" and session.device is None:
-                if not self._verify(session.run, check):
+                if not self._verify(session.run, check, indices=session._remaining_indices()):
                     return
                 session.use_station(self.station, heartbeat=self.heartbeat)
             session.confirm()

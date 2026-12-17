@@ -57,7 +57,7 @@ class CsvExports:
         batch = tuple(requests)
         if not batch:
             return
-        if len({item.path for item in batch}) != len(batch):
+        if len({item.path.resolve() for item in batch}) != len(batch):
             raise ValueError("请为每条记录选择不同的文件名")
         self._saved, self._error = 0, None
         self._worker = Thread(target=self._write, args=(batch,), name="MMC-csv")

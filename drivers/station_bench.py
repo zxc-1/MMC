@@ -63,17 +63,21 @@ class Bench:
             raise OSError(f"{name} 串口未完整写入")
 
     def _exchange(self, name, cmd, stopping=False):
-        self._send(name,cmd,stopping)
-        port=self.ports[name]
+        port = self.ports[name]
+        if not stopping and hasattr(port, "reset_input_buffer"):
+            port.reset_input_buffer()
+        self._send(name, cmd, stopping)
         if not stopping:
             self._cancelled()
         # The 6485 reports one line per query. Motion controllers append a prompt.
-        if name=="meter" and hasattr(port,"read_until"):
-            data = port.read_until(b"\n",size=256)
+        if name == "meter" and hasattr(port, "read_until"):
+            data = port.read_until(b"\n", size=256)
             if not data.endswith(b"\n"):
                 raise TimeoutError("KI 6485 应答不完整")
+        elif name in ("main", "rotation") and hasattr(port, "read_until"):
+            data = port.read_until(b"#\r\n", size=128)
         else:
-            data=port.read(128)
+            data = port.read(128)
         if not stopping:
             self._cancelled()
         if not data:
@@ -191,27 +195,48 @@ class Bench:
 
     def _meter(self, recipe):
         # Do not reset or zero the meter. Check its state before requesting a read.
-        avg=recipe["instrument_avg"]
-        require(type(avg) is int and 2<=avg<=20,"KI 6485 平均次数超出范围")
-        require(float(self._exchange("meter",b"SYST:ZCH?"))==0, "仪表处于零点检查状态")
+        avg = recipe["instrument_avg"]
+        require(type(avg) is int and 2 <= avg <= 20, "KI 6485 平均次数超出范围")
+        port = self.ports["meter"]
+        if hasattr(port, "timeout"):
+            try:
+                port.timeout = max(2.0, 0.25 * avg + 1.0)
+            except Exception:
+                pass
+        try:
+            zch = float(self._exchange("meter", b"SYST:ZCH?"))
+        except ValueError as exc:
+            raise ValueError("仪表零点检查状态应答无效") from exc
+        require(zch == 0, "仪表处于零点检查状态")
         for cmd in (b"AVER ON", b"AVER:TCON REP", b"AVER:COUN %d" % avg):
-            self._send("meter",cmd)
-        require(float(self._exchange("meter",b"AVER?"))==1 and
-                int(self._exchange("meter",b"AVER:COUN?"))==avg and
-                self._exchange("meter",b"AVER:TCON?").strip() in (b"REP",b"REPEAT"),
+            self._send("meter", cmd)
+        try:
+            aver_on = float(self._exchange("meter", b"AVER?"))
+            aver_cnt = int(self._exchange("meter", b"AVER:COUN?"))
+            aver_tcon = self._exchange("meter", b"AVER:TCON?").strip()
+        except ValueError as exc:
+            raise ValueError("仪表平均设置应答无效") from exc
+        require(aver_on == 1 and aver_cnt == avg and aver_tcon in (b"REP", b"REPEAT"),
                 "仪表平均设置未确认")
-        require(int(self._exchange("meter",b"SYST:ERR?").split(b",")[0])==0,
-                "仪表错误队列非空，请现场核对")
+        try:
+            err_code = int(self._exchange("meter", b"SYST:ERR?").split(b",")[0])
+        except ValueError as exc:
+            raise ValueError("仪表错误队列应答无效") from exc
+        require(err_code == 0, "仪表错误队列非空，请现场核对")
 
     def _halt(self,key):
         # The selected MP 792 axis is never changed during a move. Stop it first,
         # without a preceding select, even after a lost movement acknowledgement.
         name="main" if key=="wave" else "rotation"
+        port=self.ports[name]
         errors=[]
         for _ in range(3):
             try:
                 self._send(name,b"@",stopping=True)
-                self.ports[name].read(128)
+                if hasattr(port, "read_until"):
+                    port.read_until(b"#\r\n", size=128)
+                else:
+                    port.read(128)
             except Exception as exc:
                 errors.append(str(exc))
         try:
@@ -264,8 +289,12 @@ class Bench:
         errors = []
         if any(key != "wave" for key in active) and "rotation" in self.ports:
             try:
+                port = self.ports["rotation"]
                 self._send("rotation", b"@", stopping=True)
-                self.ports["rotation"].read(128)
+                if hasattr(port, "read_until"):
+                    port.read_until(b"#\r\n", size=128)
+                else:
+                    port.read(128)
             except Exception as exc:
                 errors.append(f"rotation · {exc}")
         for _ in range(3):

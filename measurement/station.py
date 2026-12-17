@@ -79,8 +79,13 @@ class Station:
                 raise
             except Exception:
                 self.locked = True
-                self.bench = None
-                instrument.close()
+                try:
+                    instrument.close()
+                finally:
+                    if not getattr(instrument, "ports", None):
+                        self.bench = None
+                    else:
+                        self.bench = instrument
                 raise
             self.bench = instrument
             self.profile = deepcopy(profile)
@@ -125,12 +130,12 @@ class Station:
                 self.bench.wave_shift = 0.
             self.release("calibrate")
 
-    def preflight(self, profile, recipe, rows):
+    def preflight(self, profile, recipe, rows, *, indices=None):
         from measurement.station_devices import validate_profile
         require(self.bench and self.bench.ready and not self.locked, "请先连接设备并核实三轴位置")
         require(profile == self.bench.profile == self.profile, "连接的机台与本次校准快照不符")
         require(self.calibration, "请先完成本次连接的波长校准")
-        validate_profile(profile, recipe, rows, bench=self.bench)
+        validate_profile(profile, recipe, rows, bench=self.bench, indices=indices)
 
     def release(self, owner):
         with self._mutex:
@@ -147,7 +152,7 @@ class Station:
             with self._mutex:
                 self.owner = None
 
-    def _close(self):
+    def _close(self, *, clear_cancel=False):
         self._calibration = None
         if self.bench:
             self.cancel.set()
@@ -159,6 +164,8 @@ class Station:
             self.bench = None
             if self.marker and not self.locked:
                 self.marker.unlink(missing_ok=True)
+        if clear_cancel and not self.locked:
+            self.cancel.clear()
 
     def needs_park(self):
         if self.locked or self.cancel.is_set() or not self.bench or not self.bench.ready:
@@ -194,13 +201,15 @@ class Station:
     def disconnect(self):
         with self._mutex:
             require(self.owner is None, "任务尚未退出，不能断开串口")
-            self._close()
+            self._close(clear_cancel=True)
 
     def acknowledge_stop(self):
-        require(self.locked and self.owner is None and self.bench is None, "请先结束操作并断开设备")
-        if self.marker:
-            self.marker.unlink(missing_ok=True)
-        self.locked = False
+        with self._mutex:
+            require(self.locked and self.owner is None and self.bench is None, "请先结束操作并断开设备")
+            if self.marker:
+                self.marker.unlink(missing_ok=True)
+            self.locked = False
+            self.cancel.clear()
 
 
 def station_status(station, simulated):

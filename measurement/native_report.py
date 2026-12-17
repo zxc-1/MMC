@@ -408,20 +408,40 @@ def _deltas(results, comparison):
 
 def build_xlsx(run, series, dest: Path, *, comparison=None) -> Path:
     """Export verified Session.series() to a new workbook. Never replace an existing file."""
+    import errno
     dest = Path(dest)
     if dest.exists():
         raise FileExistsError(str(dest))
     rows = reporting.results(run, series)
     signals, traces = _selected(run, series)
-    paired = _deltas(rows, comparison) if comparison is not None else None
+    paired = list(_deltas(rows, comparison)) if comparison is not None else None
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".xlsx-") as temporary:
         staging = Path(temporary) / "report.xlsx"
         with ZipFile(staging, "x", ZIP_DEFLATED, compresslevel=4) as archive:
             _write_package(archive, run, rows, signals, traces, paired)
+        with staging.open("rb") as handle:
+            os.fsync(handle.fileno())
         # Both operations atomically fail if another writer just took the name.
         if os.name == "nt":
             os.rename(staging, dest)
         else:
-            os.link(staging, dest)
+            try:
+                os.link(staging, dest)
+            except OSError as exc:
+                if exc.errno in (errno.EPERM, errno.EOPNOTSUPP, errno.EXDEV, errno.ENOTSUP):
+                    fd = os.open(dest, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+                    try:
+                        with os.fdopen(fd, "wb") as out, staging.open("rb") as src:
+                            out.write(src.read())
+                            out.flush()
+                            os.fsync(out.fileno())
+                    except Exception:
+                        try:
+                            dest.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        raise
+                else:
+                    raise
     return dest

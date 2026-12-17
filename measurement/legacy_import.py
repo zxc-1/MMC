@@ -101,7 +101,10 @@ def _title(text, path, next_date, exported, identity):
         if (re.match(r"(?:\d{8}|\d{6}|\d{2})_", stem) and
                 all(re.fullmatch(r"\d+(?:\.\d+)?[°度]?", x) for x in parts) and
                 angle in [float(x.rstrip("°度")) for x in parts]):
-            file_day, file_machine, name, dim = _fields(stem, _date(suffix[1]) if suffix else None, reference=day)
+            try:
+                file_day, file_machine, name, dim = _fields(stem, _date(suffix[1]) if suffix else None, reference=day)
+            except ValueError:
+                file_day = file_machine = name = dim = None
             if (name, dim) == (sample, size):
                 require(not day or not file_day or day == file_day, "文件名与正文的日期冲突")
                 require(not machine or not file_machine or machine == file_machine, "文件名与正文机台冲突")
@@ -274,14 +277,15 @@ def _curve(path, record, trace):
         if not row:
             continue
         if row.startswith("#"):
+            norm = unicodedata.normalize("NFKC", row).strip()
             try:
-                mode = csv_header_mode(row, mode)
+                mode = csv_header_mode(norm, mode)
             except ValueError as exc:
                 raise ValueError(f"{path.name} 第 {line} 行 · {exc}") from exc
-            if _TRACE.fullmatch(row):
-                csv_trace = unicodedata.normalize("NFKC", row)
-            elif row.startswith("# Attempt "):
-                attempt = row[len("# Attempt "):]
+            if _TRACE.fullmatch(norm):
+                csv_trace = norm
+            elif norm.startswith("# Attempt "):
+                attempt = norm[len("# Attempt "):]
             continue
         # MMC 0.9.7 could write the second half of its calibration header alone.
         if not points and re.fullmatch(r"lambda_0 \(nm\): [+-]?\d+\.\d+", row):

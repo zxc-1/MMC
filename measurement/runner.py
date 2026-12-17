@@ -48,12 +48,20 @@ class Session:
         self.autonomous = False
         self.pause_requested = threading.Event()
 
+    def _remaining_indices(self):
+        if "retest_index" in self.run:
+            return [self.run["retest_index"]]
+        selected = self.run.get("selected", ())
+        remaining = [i for i, item in enumerate(selected) if not item]
+        return remaining if remaining else None
+
     def use_station(self, station, *, heartbeat=None):
         require(self.device is None and self.source == 'serial' and
                 self.state in ('ready','fault','paused','confirm','review'), "当前不能接管设备")
         station.claim('run')
         try:
-            station.preflight(self.run['profile'], self.run['recipe'], self.run['plan'])
+            station.preflight(self.run['profile'], self.run['recipe'], self.run['plan'],
+                              indices=self._remaining_indices())
             calibration = station.calibration
             previous = self.run.get("wavelength_calibration")
             if self.run["attempts"]:
@@ -102,7 +110,7 @@ class Session:
             station.release('run')
 
     def bind(self, path):
-        from measurement.legacy_import import csv_header_mode
+        from measurement.legacy_import import csv_header_mode, decode_text
         require(self.state=='file' and self.source=='file','当前未等待文件')
         match=re.fullmatch(r'(\d{14})_det-(\d+)_(\d+)\.csv',path.name,re.I)
         require(match,'请选择原版 MMC 的 det CSV')
@@ -112,24 +120,32 @@ class Session:
                         for a in self.run['attempts'] if a['state']=='valid'), '本 Run 已使用此文件')
         require(self.run.get('detector',match[2])==match[2], "同一次测量须使用同一探测器")
         pts=[]
-        for line in buf.decode("utf-8-sig").splitlines():
-            if not line.strip():
+        for line in decode_text(buf).splitlines():
+            stripped = line.strip()
+            if not stripped:
                 continue
-            if line.lstrip().startswith('#'):
-                csv_header_mode(line, "LIVE")
+            if stripped.startswith('#'):
+                csv_header_mode(stripped, "LIVE")
                 continue
-            x,y=map(float,line.split(','))
+            if not pts and re.fullmatch(r"lambda_0 \(nm\): [+-]?\d+\.\d+", stripped):
+                continue
+            x,y=map(float,stripped.split(','))
             pts.append((x,y))
         validate(self.row,pts)
         nominal=grid(self.row)
         deviation=max(abs(x-y) for (x,_),y in zip(pts,nominal))
         pts=[(x,y) for x,(_,y) in zip(nominal,pts)]
+        previous_detector = self.run.get('detector')
         try:
-            self.run['detector']=match[2]
             self.begin_file()
+            self.run['detector']=match[2]
             origin=self.active['id']+'.source.csv'
-            (self.folder/origin).write_bytes(buf)
-            require(digest(self.folder/origin)==sha, "来源文件复读校验失败")
+            origin_path = self.folder / origin
+            with origin_path.open('wb') as raw_out:
+                raw_out.write(buf)
+                raw_out.flush()
+                os.fsync(raw_out.fileno())
+            require(digest(origin_path)==sha, "来源文件复读校验失败")
             self.active.update(original=path.name,source_sha256=sha,source_file=origin,
                                max_nm_error=deviation)
             self.points=pts
@@ -137,6 +153,10 @@ class Session:
                 self.file.write(f'{x},{y}\n')
             self.finish()
         except Exception as exc:
+            if previous_detector is None:
+                self.run.pop('detector', None)
+            else:
+                self.run['detector'] = previous_detector
             self.abort('fault', str(exc))
             raise
 
@@ -409,12 +429,13 @@ class Session:
             self.set_state("review", "采集结束，待复核")
 
     def read(self, attempt):
+        root = self.folder.resolve()
         if 'source_file' in attempt:
-            origin=self.folder/attempt['source_file']
-            require(origin.parent==self.folder and digest(origin)==attempt['source_sha256'],
+            origin=(self.folder/attempt['source_file']).resolve()
+            require(origin.parent==root and digest(origin)==attempt['source_sha256'],
                     "来源文件校验失败")
-        path = self.folder/attempt['path']
-        require(path.parent==self.folder and digest(path)==attempt['sha256'],"原始文件校验失败")
+        path = (self.folder/attempt['path']).resolve()
+        require(path.parent==root and digest(path)==attempt['sha256'],"原始文件校验失败")
         with path.open(encoding='utf8') as f:
             points = [(float(x),float(y)) for x,y in csv.reader(t for t in f if not t.startswith('#'))]
         validate(self.run['plan'][attempt['index']],points)
@@ -539,23 +560,25 @@ class Session:
             self.run['cursor']=self.run['selected'].index(None)
         self.set_state('fault','中断后重新打开，请重新核对设备和样品')
 
-    def check_retest(self, station=None):
+    def check_retest(self, station=None, index=None):
         require(self.state == "review", "请先完成采集")
         if self.source == "serial":
-            self._check_retest_station(self.station or station)
+            self._check_retest_station(self.station or station, index=index)
 
-    def _check_retest_station(self, station):
+    def _check_retest_station(self, station, index=None):
         require(station is not None, "请先连接设备并核实三轴位置")
-        station.preflight(self.run["profile"], self.run["recipe"], self.run["plan"])
+        target = index if index is not None else self.run.get("retest_index")
+        indices = [target] if target is not None else None
+        station.preflight(self.run["profile"], self.run["recipe"], self.run["plan"], indices=indices)
         previous = self.run.get("wavelength_calibration")
         calibration = station.calibration
         require(previous and calibration and previous["correction"] == calibration["correction"],
                 "波长校准已变化，请新建 Run")
 
     def retest(self, index, reason, *, station=None):
-        self.check_retest(station)
-        require(reason.strip(),"请填写复测原因")
         require(type(index) is int and 0 <= index < len(self.run["plan"]), "请选择要复测的扫描")
+        self.check_retest(station, index=index)
+        require(reason.strip(),"请填写复测原因")
         self.series()
         previous = self.run["cursor"]
         count = len(self.run["events"])

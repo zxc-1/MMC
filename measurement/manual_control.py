@@ -3,6 +3,7 @@
 Based on utilities_qt/scan.py, Copyright (C) 2022 Mit Bailey, GPL-3.0-or-later.
 """
 import math
+from decimal import Decimal
 from contextlib import nullcontext
 from copy import deepcopy
 from measurement.commands import compile_rows, parse_queue
@@ -86,7 +87,7 @@ def _validate(commands, settings, profile, bench, check):
                 continue
             if cmd.op == "RUN" and not cmd.fixed:
                 for key, delta in _targets(cmd.axis, abs(cmd.args[2])).items():
-                    require(delta * profile["axes"][key]["steps"] >= 1,
+                    require(Decimal(str(delta)) * Decimal(str(profile["axes"][key]["steps"])) >= 1,
                             f"{key} 扫描步长小于一个电机步")
             for index, value in enumerate(values):
                 check()

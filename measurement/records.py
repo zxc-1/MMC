@@ -51,10 +51,19 @@ def export_session(session,comparison=None):
         report=dict(at=now(),path=path.relative_to(s.folder).as_posix(),
                     ids=[a['id'] for a in s.run['selected']],sha256=digest(path))
     except Exception as exc:
-        s.set_state(s.state,'报告待生成 · '+str(exc))
+        try:
+            s.set_state(s.state,'报告待生成 · '+str(exc))
+        except OSError:
+            pass
         raise
+    events_before = len(s.run['events'])
     s.run['reports'].append(report)
-    s.set_state(s.state,'生成报告 '+path.name)
+    try:
+        s.set_state(s.state,'生成报告 '+path.name)
+    except Exception:
+        s.run['reports'].pop()
+        del s.run['events'][events_before:]
+        raise
     return path
 
 

@@ -20,12 +20,20 @@ def now():
 
 
 def save(path, value):
-    temp = path.with_suffix(".tmp")
-    with temp.open("w", encoding="utf-8") as f:
-        json.dump(value, f, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(temp, path)
+    path = Path(path)
+    temp = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temp.open("w", encoding="utf-8") as f:
+            json.dump(value, f, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temp, path)
+    except Exception:
+        try:
+            temp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def load(path):
@@ -69,6 +77,7 @@ def plan(r):
     a = r["angles"]
     require(a and len(a) == len(set(a)) and all(0 <= v <= 90 for v in a),
             "测试角度需在 0 至 90° 内，且不重复")
+    from measurement.scan_grid import wavelengths
     counts, filters, end = [], [], 0
     for x, y, d, name in r["bands"]:
         require(name.strip() and end <= x < y and x > 0 and 0 < d <= y-x and math.isfinite(y),
@@ -76,7 +85,8 @@ def plan(r):
         filters.append(installed_filter(x, y, name))
         m = (Decimal(str(y)) - Decimal(str(x))) / Decimal(str(d))
         require(m == int(m), "步长须能整除波段长度")
-        counts.append(int(m)+1)
+        pts = wavelengths(x, y, d)
+        counts.append(len(pts))
         end = y
     n = len(a) * r['repeats'] * 6
     require(counts and len(counts)*n <= 5000 and sum(counts)*n <= 2000000,
@@ -226,9 +236,13 @@ class Library:
 def _optics(recipe):
     if "record" not in recipe:
         return {}
+    try:
+        rows = plan(recipe)
+    except ValueError:
+        return {}
     # Ignore unused source rows and repeated scans of the same conditions.
     return {(r["angle"], r["pol"], r["start"], r["stop"], r["role"]):
-            (*r["axes_deg"], r["polarizer"]) for r in plan(recipe) if r["repeat"] == 1}
+            (*r["axes_deg"], r["polarizer"]) for r in rows if r["repeat"] == 1}
 
 
 def _optics_changes(old, current):
