@@ -13,15 +13,23 @@ def show_window_spectral_ops(host, exeDir):
     if host.manual_busy() or host.recipe.session is not None:
         return
     if host.spectral_ops_win is None:
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         dialog = QDialog(host)
         uic.loadUi(exeDir + '/ui/spectral_ops.ui', dialog)
         host.spectral_ops_win = dialog
+        apply_sops_theme = lambda: dialog.setStyleSheet(font_rule() + theme.qss_dialog())
+        apply_sops_theme()
+        theme.subscribe(apply_sops_theme)
+        dialog.destroyed.connect(lambda: theme.unsubscribe(apply_sops_theme))
         host.spectral_operation = dialog.operation_qcb
         host.measure_first = dialog.order_meas_ref_qrb
         host.reference_first = dialog.order_ref_meas_qrb
         host.spectral_accept = dialog.sops_accept
-        dialog.setWindowTitle("光谱运算")
+        host.spectral_accept.setObjectName("primary")
+        dialog.setWindowTitle("MMC  ·  光谱运算")
         dialog.label_4.setText("单通道参考运算")
+        dialog.label_4.setObjectName("title")
         dialog.groupBox_2.setTitle("运算方式")
         dialog.groupBox.setTitle("运算顺序")
         for i, text in enumerate(("乘法", "除法", "加法", "减法")):

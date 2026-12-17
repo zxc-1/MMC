@@ -137,8 +137,9 @@ class Bands(QFrame):
     def paintEvent(self, event):
         super().paintEvent(event)
         from PyQt5.QtGui import QPainter, QColor
+        from utilities_qt import theme
         painter = QPainter(self)
-        painter.setPen(QColor("#e4eaf3"))
+        painter.setPen(QColor(theme.palette()["border"]))
         for row in range(1, len(self.edits)+1):
             top = self.grid.cellRect(row, 0).top()
             painter.drawLine(1, top, self.width()-2, top)
@@ -293,15 +294,15 @@ def footer(*widgets):
 class LibraryPage(QWidget):
     def __init__(self, recipe):
         super().__init__()
+        from utilities_qt import theme
         self.recipe = recipe
         self.index = None
         self.editor = None
         self.dirty = False
-        self.setStyleSheet(STYLE)
         self.compact = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        layout.setSpacing(14)
         self.left, self.right = QFrame(), QFrame()
         for panel, stretch in ((self.left, 28), (self.right, 72)):
             panel.setObjectName("panel")
@@ -310,21 +311,41 @@ class LibraryPage(QWidget):
         self.left.setMaximumWidth(410)
         self.setup_list()
         self.setup_editor()
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
         self.refresh()
+
+    def _apply_theme(self):
+        from utilities_qt import theme
+        p = theme.palette()
+        extra = ("""
+            QLineEdit, QComboBox, QSpinBox { min-height:22px; padding:2px 6px; }
+            QPushButton { min-height:20px; }
+            QTabBar::tab { padding:7px 12px; }
+        """ if self.compact else """
+            QLineEdit, QComboBox, QSpinBox { min-height:30px; }
+            QPushButton { min-height:28px; }
+        """)
+        self.setStyleSheet(theme.qss_library() + extra)
+        if hasattr(self, "save_button"):
+            for control, icon, col in (
+                (self.save_button, "save", p["icon"]),
+                (self.copy_button, "copy", p["icon"]),
+                (self.trial_button, "start", p["accent"]),
+                (self.publish_button, "send", "#ffffff"),
+                (self.compare, "compare", p["accent"]),
+            ):
+                action_icon(control, icon, col)
+        if hasattr(self, "list") and self.list.count():
+            highlight_name(self.list, self.list.currentRow())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         compact = self.height() < 750
         if compact != self.compact:
             self.compact = compact
-            self.setStyleSheet(STYLE + ("""
-                QLineEdit, QComboBox, QSpinBox { min-height:22px; padding:2px 6px; }
-                QPushButton { min-height:20px; }
-                QTabBar::tab { padding:7px 12px; }
-            """ if compact else """
-                QLineEdit, QComboBox, QSpinBox { min-height:32px; }
-                QPushButton { min-height:28px; }
-            """))
+            self._apply_theme()
             self._fit_editor()
 
     def _fit_editor(self):
@@ -423,8 +444,8 @@ class LibraryPage(QWidget):
         buttons = footer(icon_label("summary", "#38506c", 18), self.summary, self.save_button, self.trial_button, self.publish_button)
         buttons.layout().setStretch(1, 1)
         buttons.layout().setSpacing(12)
-        self.trial_button.setStyleSheet("QPushButton:enabled {background:#edf4ff; color:#1d62ed; border-color:#cadaff;}")
-        action_icon(self.trial_button, "start", "#1d62ed")
+        self.trial_button.setObjectName("softPrimary")
+        action_icon(self.trial_button, "start")
         for action in (self.save_button, self.trial_button, self.publish_button, self.copy_button):
             action.setFixedWidth(112)
         self.box.addWidget(buttons)
@@ -459,10 +480,13 @@ class LibraryPage(QWidget):
             name = label(r["name"], "listName")
             name.setToolTip(r["name"])
             name.setMinimumWidth(40)
+            from utilities_qt import theme
+            p = theme.palette()
             state = entry["status"]
+            st_color = {"draft": p["warn"], "published": p["ok"], "retired": p["text3"]}[state]
             badge = label(STATUS[state])
-            badge.setStyleSheet(f"font-size:14px; color:{COLORS[state]};")
-            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, dot(COLORS[state]), badge))
+            badge.setStyleSheet(f"font-size:13px; color:{st_color}; font-weight:500;")
+            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, dot(st_color), badge))
             angles = "、".join(f"{a:g}°" for a in r["angles"])
             try:
                 count = f"{len(plan(r))} 条扫描"
@@ -518,8 +542,11 @@ class LibraryPage(QWidget):
             return
         self.version.setText(f"v{data['version']}")
         self.state.setText("编辑中" if self.dirty else STATUS[state])
-        background = {"draft":"#fff2df", "published":"#dcf6ed", "retired":"#eef3f9"}[state]
-        self.state.setStyleSheet(f"font-size:13px; color:{COLORS[state]}; background:{background}; padding:3px 7px; border-radius:4px;")
+        from utilities_qt import theme
+        p = theme.palette()
+        bg_map = {"draft": p["warn_soft"], "published": p["ok_soft"], "retired": p["elevated"]}
+        fg_map = {"draft": p["warn"], "published": p["ok"], "retired": p["text3"]}
+        self.state.setStyleSheet(f"font-size:12.5px; color:{fg_map[state]}; background:{bg_map[state]}; padding:2px 8px; border-radius:5px; font-weight:500;")
         self.editor = InlineEditor(data, self.right, embedded=True)
         self._fit_editor()
         editable = state == "draft" and not tested
@@ -545,7 +572,8 @@ class LibraryPage(QWidget):
         try:
             value, scans = self.editor._read()
         except ValueError as error:
-            self.summary.setStyleSheet("color:#b33430;")
+            from utilities_qt import theme
+            self.summary.setStyleSheet(f"color:{theme.palette()['danger']};")
             self.summary.setText(str(error))
             self.save_button.setEnabled(False)
             for count in self.editor.bands.counts:
@@ -554,7 +582,8 @@ class LibraryPage(QWidget):
         for band, count in {s["band"]: s["count"] for s in scans}.items():
             self.editor.bands.counts[band].setText(str(count))
         points = sum(scan["count"] for scan in scans)
-        self.summary.setStyleSheet("color:#405b7c;")
+        from utilities_qt import theme
+        self.summary.setStyleSheet(f"color:{theme.palette()['text2']};")
         text = f"{len(scans):,} 条扫描    ·    {points:,} 个采集点"
         if value.get("record") and not value["record_verified"]:
             text += "    ·    待核对，仅供模拟"

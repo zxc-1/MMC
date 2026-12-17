@@ -126,7 +126,9 @@ class WorkArea:
 
 
 def attach_workbench(window):
-    from utilities_qt.workbench import Workspace, THEME
+    from utilities_qt.workbench import Workspace
+    from utilities_qt import theme
+    from utilities_qt.typography import font_rule
     w = window
     # The old position strip and plot tools leave 20px spacers after reparenting.
     for layout in (w.horizontalLayout_4, w.horizontalLayout_2, w.horizontalLayout_35):
@@ -135,7 +137,13 @@ def attach_workbench(window):
                 layout.takeAt(index)
     w.menuBar().hide()
     w.statusBar().hide()
-    w.setStyleSheet(w.styleSheet() + THEME)
+
+    def _apply_window_theme():
+        w.setStyleSheet(font_rule() + theme.qss_main())
+
+    _apply_window_theme()
+    theme.subscribe(_apply_window_theme)
+    w.destroyed.connect(lambda: theme.unsubscribe(_apply_window_theme))
     toolbar = Toolbar(
         (w.menuFile, w.menuEdit, w.menuView, w.menuHelp, w.menuAbout),
         (w.main_drive_axis, w.sample_rot_axis, w.sample_trans_axis, w.sample_angle_axis, w.detector_axis),

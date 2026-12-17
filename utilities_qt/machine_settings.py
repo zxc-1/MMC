@@ -58,10 +58,16 @@ def _speed_fields(host, dialog):
 
 
 def setup(host, resource_dir, *, show_filter, show_sample, show_detector):
+    from utilities_qt import theme
+    from utilities_qt.typography import font_rule
     dialog = QDialog(host)
     uic.loadUi(resource_dir + "/ui/machine_config.ui", dialog)
     host.machine_conf_win = dialog
-    dialog.setWindowTitle("Configuration")
+    dialog.setWindowTitle("MMC  ·  机台参数配置")
+    apply_theme = lambda: dialog.setStyleSheet(font_rule() + theme.qss_dialog())
+    apply_theme()
+    theme.subscribe(apply_theme)
+    dialog.destroyed.connect(lambda: theme.unsubscribe(apply_theme))
     _speed_fields(host, dialog)
     host.machine_conf_win.models.addItems(McPherson.MONO_MODELS)
     host.machine_conf_win.enact_override.setEnabled(False)

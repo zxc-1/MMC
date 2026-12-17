@@ -21,8 +21,11 @@ class PlotReview(QDialog):
     """Temporarily move the main canvas and its toolbar into a modal review."""
     def __init__(self, host):
         super().__init__(host)
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         self.display = host.view.display
         self.plot: MplCanvas = self.display.canvas
+        self.setStyleSheet(font_rule() + theme.qss_dialog())
 
     def exec(self):
         panel = self.display

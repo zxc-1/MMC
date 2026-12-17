@@ -149,7 +149,9 @@ def line(layout):
     layout.addWidget(rule)
 
 
-def icon_label(name, color="#536b8b", size=16):
+def icon_label(name, color=None, size=16):
+    from utilities_qt import theme
+    color = color or theme.palette()["icon"]
     icon = label()
     icon.setPixmap(glyph(name, color).pixmap(size, size))
     icon.setFixedSize(size, size)
@@ -161,26 +163,21 @@ def number_label(kind):
     font = widget.font()
     # The portable face has wider digits and capitals than the native Mac face.
     compact = ".AppleSystemUIFont" not in font.families()
-    font.setLetterSpacing(QFont.AbsoluteSpacing, (-1.38 if kind == "headline" else -2.0) if compact else -.55)
+    font.setLetterSpacing(QFont.AbsoluteSpacing, (-0.8 if kind == "headline" else -1.0) if compact else -.35)
     widget.setFont(font)
     return widget
 
 
 def separator(height=20):
     divider = QFrame()
+    divider.setObjectName("rule")
     divider.setFixedSize(1, height)
-    divider.setStyleSheet("background:#dce4ee; border:0;")
     return divider
 
 
 def highlight_segment(button):
-    shadow = QGraphicsDropShadowEffect(button)
-    shadow.setBlurRadius(6)
-    shadow.setOffset(0, 1)
-    shadow.setColor(QColor(26, 54, 94, 36))
-    shadow.setEnabled(button.isChecked())
-    button.setGraphicsEffect(shadow)
-    button.toggled.connect(shadow.setEnabled)
+    """Subtle elevation handled cleanly via QSS border/surface tokens in both themes."""
+    return button
 
 
 def toggle_icon(button, shape, active, idle):
@@ -247,42 +244,102 @@ def stretch_table(t, starts):
     t.verticalHeader().hide()
 
 
+class RailButton(QPushButton):
+    """Custom Activity Rail button: crisp centered icon + 10px caption, keeping full text() for API/tests."""
+
+    def __init__(self, full_title, short_label, icon_name):
+        super().__init__(full_title)
+        self.short_label = short_label
+        self.icon_name = icon_name
+        self.setCheckable(True)
+        self.setAccessibleName(full_title)
+        self.setToolTip(full_title)
+        self.setFixedSize(46, 48)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, event):
+        from PyQt5.QtGui import QPainter, QColor
+        from utilities_qt import theme
+        p = theme.palette()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        active = self.isChecked()
+        hovered = self.underMouse() and self.isEnabled()
+        if active:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(p["rail_active_bg"]))
+            painter.drawRoundedRect(self.rect().adjusted(2, 1, -2, -1), 9, 9)
+            painter.setBrush(QColor(p["rail_active_fg"]))
+            painter.drawRoundedRect(0, 12, 3, self.height() - 24, 1.5, 1.5)
+        elif hovered:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(255, 255, 255, 16))
+            painter.drawRoundedRect(self.rect().adjusted(2, 1, -2, -1), 9, 9)
+        color = p["rail_active_fg"] if active else (p["rail_icon_hover"] if hovered else p["rail_icon"])
+        if not self.isEnabled():
+            color = "#3d4c63"
+        pix = glyph(self.icon_name, color).pixmap(18, 18)
+        painter.drawPixmap((self.width() - 18) // 2, 7, pix)
+        font = painter.font()
+        font.setPixelSize(10)
+        font.setWeight(QFont.DemiBold if active else QFont.Medium)
+        painter.setFont(font)
+        painter.setPen(QColor(color))
+        painter.drawText(self.rect().adjusted(0, 27, 0, -2), Qt.AlignHCenter | Qt.AlignVCenter, self.short_label)
+        painter.end()
+
+
 class Workspace(QObject):
+    PAGE_TITLES = ("测量工作台", "配方库", "历史与报告", "设备与校准")
+    RAIL_SHORT = ("工作台", "配方库", "历史", "设备")
+
     def __init__(self, parent, *, state, recipe, display, area, toolbar, manual, records):
         super().__init__(parent)
+        from utilities_qt import theme
         self.r, self.display = recipe, display
         self.area, self.manual, self.record_panel = area, manual, records
         self.navigation = state
         self.extra = {}
         outer = area.layout
         area.hidden.hide()
-        outer.setContentsMargins(0,0,0,0)
+        outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        self.header(outer, toolbar)
+
+        self.shell, shell_row = frame("shell", True, 0, 0)
+        outer.insertWidget(0, self.shell, 1)
+        self.main_col_widget, main_col = frame("mainCol", False, 0, 0)
+
+        self.header(shell_row, main_col, toolbar)
+        shell_row.addWidget(self.main_col_widget, 1)
+
         self.pages = QStackedWidget()
-        self.pages.setContentsMargins(20,18,20,18)
-        outer.insertWidget(1,self.pages,1)
-        self.work, layout = frame("work",True,0,16)
+        self.pages.setContentsMargins(16, 14, 16, 14)
+        main_col.addWidget(self.pages, 1)
+
+        self.work, layout = frame("work", True, 0, 14)
         self.pages.addWidget(self.work)
         self.sidebar = self.area.sidebar
-        self.sidebar.setMinimumSize(300,0)
-        self.sidebar.setMaximumWidth(430)
+        self.sidebar.setMinimumSize(300, 0)
+        self.sidebar.setMaximumWidth(400)
         layout.addWidget(self.sidebar)
-        self.right, right = frame("workArea",gap=16)
-        layout.addWidget(self.right,1)
-        right.addWidget(self.area.graph,510)
-        right.addWidget(self.area.records,294)
-        self.area.records.setMinimumSize(0,0)
-        self.area.graph.setMinimumSize(0,0)
+        self.right, right = frame("workArea", gap=14)
+        layout.addWidget(self.right, 1)
+        right.addWidget(self.area.graph, 540)
+        right.addWidget(self.area.records, 280)
+        self.area.records.setMinimumSize(0, 0)
+        self.area.graph.setMinimumSize(0, 0)
         self.controls()
         self.plots()
         self.records()
-        self.footer(outer)
+        self.footer(main_col)
         display.changed = self.update_values
         self.r.manual.setChecked(True)
         self.set_mode()
         parent.installEventFilter(self)
         self.resize()
+        theme.subscribe(self.apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self.apply_theme))
+        self.apply_theme()
         self.clock = QTimer(self)
         self.clock.timeout.connect(self.status)
         self.clock.start(1000)
@@ -294,101 +351,165 @@ class Workspace(QObject):
         return False
 
     def resize(self):
-        width = max(324, min(430, round(self.parent().width() * .2695)))
+        width = max(316, min(390, round((self.parent().width() - 56) * .255)))
         self.sidebar.setFixedWidth(width)
         for index, page in self.extra.items():
             (page.left if index == 1 else page.sidebar).setFixedWidth(width)
         compact = self.parent().height() < 850
-        self.statistics.setFixedHeight(76 if compact else 100)
-        # Preserve the complete directory row at 900 px as well as the full-size layout.
-        gap = max(9, min(24, 18 + (self.parent().height() - 900) // 5))
+        self.statistics.setFixedHeight(64 if compact else 74)
+        gap = max(8, min(18, 14 + (self.parent().height() - 900) // 6))
         self.manual.layout.setSpacing(gap)
-        self.manual.scroll.widget().layout().setSpacing(8 if self.parent().height() < 930 else 15)
-        self.modes.setFixedHeight(42 if compact else 48)
+        self.manual.scroll.widget().layout().setSpacing(8 if self.parent().height() < 930 else 12)
+        self.modes.setFixedHeight(38 if compact else 42)
         self.fit_progress()
-        self.plan_bar.setFixedHeight(70)
-        self.run_bar.setFixedHeight(56)
+        self.plan_bar.setFixedHeight(58)
+        self.run_bar.setFixedHeight(48)
         self.fit_statistics()
 
     def fit_progress(self):
         live = self.display.run_mode
-        self.progress.setMinimumHeight(max(0, min(141 if live else 102, self.parent().height()-795)))
-        self.progress.layout().setSpacing(10 if self.parent().height() >= 930 else 6)
+        self.progress.setMinimumHeight(max(0, min(116 if live else 86, self.parent().height()-800)))
+        self.progress.layout().setSpacing(8 if self.parent().height() >= 930 else 5)
 
-    def header(self, outer, toolbar):
-        top, row = frame("top",True,0,0)
-        top.setFixedHeight(66)
-        row.setContentsMargins(24,0,18,0)
+    def header(self, shell_row, main_col, toolbar):
+        from utilities_qt import theme
+        # 1. Left Slim 60px Activity Rail
+        rail, col = frame("rail", False, 0, 6)
+        rail.setFixedWidth(60)
+        col.setContentsMargins(7, 14, 7, 14)
+        col.setAlignment(Qt.AlignHCenter)
+
+        logo_wrap, logo_box = frame("brandLogo", False, 0, 0)
+        logo_wrap.setFixedSize(38, 38)
+        logo_wrap.setStyleSheet(
+            "QFrame#brandLogo { background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.32); border-radius:10px; }"
+        )
         logo = label()
-        logo.setPixmap(artwork("brand"))
-        logo.setContentsMargins(0, 0, 0, 2)
-        row.addWidget(logo)
-        row.addSpacing(10)
-        wordmark = label("MMC","wordmark")
-        wordmark.setFixedWidth(88)
-        row.addWidget(wordmark)
-        rule = separator(24)
-        rule.setStyleSheet("background:#394962;")
-        row.addWidget(rule)
-        row.addSpacing(19)
-        self.nav=[]
-        for n,(title,icon) in enumerate(zip(("测量工作台","配方库","历史与报告","设备与校准"),
-                                          ("wave","layers","history","ports"))):
-            b=push(title,lambda checked,i=n:self.r.guard(lambda:self.show_page(i)))
-            toggle_icon(b, icon, "#7ad4ff", "#ccd9ee")
-            b.setAccessibleName(title)
-            b.setFixedWidth(126 if n == 1 else 158)
-            b.setIconSize(QSize(28,20))
-            b.setFixedHeight(66)
-            b.setCheckable(True)
-            b.setChecked(n==0)
-            underline = QFrame(b)
-            underline.setGeometry(16, 63, b.width()-32, 3)
-            underline.setStyleSheet("background:#66b4ff; border:0;")
-            underline.setAttribute(Qt.WA_TransparentForMouseEvents)
-            underline.setVisible(b.isChecked())
-            b.toggled.connect(underline.setVisible)
-            row.addWidget(b)
+        logo.setPixmap(glyph("wave", "#38bdf8").pixmap(20, 20))
+        logo.setAlignment(Qt.AlignCenter)
+        logo_box.addWidget(logo)
+        col.addWidget(logo_wrap, 0, Qt.AlignHCenter)
+        wordmark = label("MMC", "wordmark")
+        wordmark.setAlignment(Qt.AlignCenter)
+        wordmark.setStyleSheet("color:#93a5bf; font-size:10px; font-weight:700; letter-spacing:1px;")
+        col.addWidget(wordmark, 0, Qt.AlignHCenter)
+        col.addSpacing(8)
+
+        self.nav = []
+        for n, (title, short_text, icon) in enumerate(zip(
+                self.PAGE_TITLES, self.RAIL_SHORT, ("wave", "layers", "history", "ports"))):
+            b = RailButton(title, short_text, icon)
+            b.clicked.connect(lambda checked, i=n: self.r.guard(lambda: self.show_page(i)))
+            b.setChecked(n == 0)
+            col.addWidget(b, 0, Qt.AlignHCenter)
             self.nav.append(b)
-        row.addStretch()
-        mode, group = frame("connection", True, 0, 7)
-        mode.setFixedHeight(32)
-        group.setContentsMargins(10,0,10,0)
-        self.flask = icon_label("flask", "#bfdefe")
-        group.addWidget(self.flask)
-        self.source = label("", "modeName")
-        group.addWidget(self.source)
-        row.addWidget(mode)
-        row.addSpacing(12)
+
+        col.addStretch()
+
+        rail_div = QFrame()
+        rail_div.setObjectName("railDivider")
+        rail_div.setFixedSize(28, 1)
+        col.addWidget(rail_div, 0, Qt.AlignHCenter)
+        col.addSpacing(6)
+
         menu = QMenu(self.parent())
         for folder in toolbar.menus:
             menu.addMenu(folder)
         menu.addSeparator()
-        self.axis_config=QDialog(self.parent())
-        self.axis_config.setWindowTitle("轴映射")
-        setup=QVBoxLayout(self.axis_config)
-        for title,selector in zip(("单色仪","样品台旋转","样品台平移","样品角度","探测器旋转"), toolbar.axes):
+        self.axis_config = QDialog(self.parent())
+        self.axis_config.setWindowTitle("MMC  ·  轴映射配置")
+        self.axis_config.setMinimumWidth(420)
+        from utilities_qt.typography import font_rule
+        apply_axis_theme = lambda: self.axis_config.setStyleSheet(font_rule() + theme.qss_dialog())
+        apply_axis_theme()
+        theme.subscribe(apply_axis_theme)
+        self.axis_config.destroyed.connect(lambda: theme.unsubscribe(apply_axis_theme))
+        setup = QVBoxLayout(self.axis_config)
+        setup.setContentsMargins(24, 20, 24, 20)
+        setup.setSpacing(12)
+        for title, selector in zip(("单色仪", "样品台旋转", "样品台平移", "样品角度", "探测器旋转"), toolbar.axes):
             selector.setMinimumWidth(250)
-            setup.addLayout(bar(label(title),None,selector))
+            setup.addLayout(bar(label(title), None, selector))
             selector.show()
-        setup.addLayout(bar(None,push("完成",self.axis_config.accept,"primary")))
-        self.axis_action=menu.addAction("轴映射",self.axis_config.exec)
-        menu.addAction("全部回零",toolbar.home)
-        self.spectral_action=menu.addAction("光谱运算",toolbar.spectral)
-        menu.addAction("清空显示",toolbar.clear)
-        self.options=push("",lambda:menu.exec_(self.options.mapToGlobal(self.options.rect().bottomLeft())))
-        self.options.setIcon(glyph("gear","#d6e6fa"))
-        self.options.setIconSize(QSize(20,20))
-        self.options.setToolTip("机台设置和原 MMC 菜单")
-        self.options.setFixedSize(46, 40)
-        row.addWidget(self.options)
-        help_button=push("",toolbar.manual)
-        help_button.setFixedSize(46, 40)
-        help_button.setIcon(glyph("help", "#d6e6fa"))
-        help_button.setIconSize(QSize(20,20))
-        help_button.setToolTip("MMC 使用手册")
-        row.addWidget(help_button)
-        outer.insertWidget(0,top)
+        setup.addLayout(bar(None, push("完成", self.axis_config.accept, "primary")))
+        self.axis_action = menu.addAction("轴映射", self.axis_config.exec)
+        menu.addAction("全部回零", toolbar.home)
+        self.spectral_action = menu.addAction("光谱运算", toolbar.spectral)
+        menu.addAction("清空显示", toolbar.clear)
+
+        self.options = RailButton("机台设置与原 MMC 菜单", "设置", "gear")
+        self.options.setCheckable(False)
+        self.options.clicked.connect(lambda: menu.exec_(self.options.mapToGlobal(self.options.rect().topRight())))
+        col.addWidget(self.options, 0, Qt.AlignHCenter)
+
+        help_button = RailButton("MMC 使用手册", "手册", "help")
+        help_button.setCheckable(False)
+        help_button.clicked.connect(toolbar.manual)
+        col.addWidget(help_button, 0, Qt.AlignHCenter)
+        shell_row.addWidget(rail)
+
+        # 2. Integrated 50px Desktop Titlebar
+        top, row = frame("top", True, 0, 10)
+        top.setFixedHeight(50)
+        row.setContentsMargins(20, 0, 18, 0)
+        self.page_title = label("测量工作台", "pageTitle")
+        self.page_slash = label("/", "pageSlash")
+        self.page_context = label("McPherson VUV Spectroscopy", "pageContext")
+        row.addWidget(self.page_title)
+        row.addWidget(self.page_slash)
+        row.addWidget(self.page_context)
+        row.addStretch()
+
+        mode, group = frame("connection", True, 0, 7)
+        mode.setFixedHeight(30)
+        group.setContentsMargins(12, 0, 12, 0)
+        self.conn_dot = dot("#10b981")
+        group.addWidget(self.conn_dot)
+        self.flask = icon_label("flask", "#38bdf8", 14)
+        group.addWidget(self.flask)
+        self.source = label("", "modeName")
+        group.addWidget(self.source)
+        row.addWidget(mode)
+
+        self.theme_toggle = push("明亮模式", theme.toggle_theme, "themeToggle")
+        self.theme_toggle.setToolTip("切换暗室光学模式 / 瑞士浅色模式")
+        row.addWidget(self.theme_toggle)
+
+        self.quick_stop = push("停止", self.area.stop.click, "quickStop")
+        self.quick_stop.setToolTip("紧急停止当前运动与采集")
+        self.quick_stop.setIcon(glyph("stop", "#ffffff", gap=4))
+        self.quick_stop.setIconSize(QSize(12, 12))
+        row.addWidget(self.quick_stop)
+        main_col.addWidget(top)
+
+    def apply_theme(self):
+        from utilities_qt import theme
+        p = theme.palette()
+        self.theme_toggle.setText("明亮模式" if theme.is_dark() else "暗室模式")
+        for b in self.nav:
+            b.update()
+        if hasattr(self, "trace"):
+            self.trace.setStyleSheet(f"font-size:13px; color:{p['text2']};")
+        if hasattr(self, "legend_icon"):
+            self.legend_icon.setPixmap(glyph("trace", p["accent"]).pixmap(22, 22))
+        if hasattr(self, "r"):
+            for button, icon in ((self.r.run_mode, "layers"), (self.r.manual, "config")):
+                toggle_icon(button, icon, p["accent"], p["icon"])
+        if hasattr(self, "queue_link"):
+            action_icon(self.queue_link, "list", p["accent"], 3)
+        if hasattr(self, "directory"):
+            action_icon(self.directory, "folder", p["accent"], 3)
+        for spin, move, home, _ in self.manual.moves:
+            action_icon(move, "move", p["accent"])
+            action_icon(home, "home", p["icon"])
+            if hasattr(spin, "_unit"):
+                spin._unit.setStyleSheet(f"color:{p['text3']}; font-size:13px; padding:0;")
+        for button, icon in zip(self.record_panel.tools, ("calc", "save", "trash")):
+            action_icon(button, icon, p["danger"] if icon == "trash" else p["icon"])
+        if hasattr(self, "display") and hasattr(self.display, "canvas"):
+            self.display.canvas.apply_theme()
+        for t in (*self.record_panel.tables, self.r.plan, self.r.steps):
+            t.viewport().update()
 
     @property
     def active(self):
@@ -424,6 +545,7 @@ class Workspace(QObject):
         elif previous == 3:
             self.extra[3].wave.leave()
         self.pages.setCurrentWidget(self.extra[index] if index else self.work)
+        self.page_title.setText(self.PAGE_TITLES[index])
         for i,button in enumerate(self.nav):
             button.setChecked(i==index)
         if index==2:
@@ -441,12 +563,14 @@ class Workspace(QObject):
         box.setContentsMargins(23,19,23,24)
         box.setSpacing(8)
         self.modes, row=frame("modeStrip",True,4,3)
-        for button,icon in ((r.run_mode,"layers"),(r.manual,"config")):
+        from utilities_qt import theme
+        p = theme.palette()
+        for button, icon in ((r.run_mode, "layers"), (r.manual, "config")):
             button.setMinimumHeight(28)
             highlight_segment(button)
-            toggle_icon(button, icon, "#1d62ed", "#536883")
-            button.setIconSize(QSize(26,18))
-            row.addWidget(button,1)
+            toggle_icon(button, icon, p["accent"], p["icon"])
+            button.setIconSize(QSize(24, 17))
+            row.addWidget(button, 1)
         box.insertWidget(0,self.modes)
         r.history_button.hide()
         self.manual.modes.setContentsMargins(0,0,0,0)
@@ -531,7 +655,9 @@ class Workspace(QObject):
             for b,title in ((move,"移动"),(home,"回零")):
                 b.setMinimumSize(0,0)
                 b.setMaximumSize(84,40)
-                action_icon(b, "move" if b is move else "home", "#1b61e9" if b is move else "#2c405b")
+                if b is move:
+                    b.setProperty("moveBtn", True)
+                action_icon(b, "move" if b is move else "home")
                 b.setFixedWidth(84)
                 b.setText(title)
                 row.addWidget(b)
@@ -620,8 +746,10 @@ class Workspace(QObject):
         action_icon(manage, "layers", "#1d62ed", 3)
         v.addLayout(bar(label("测量配方","heading"),None,manage))
         v.addWidget(r.pick)
-        self.details=legend(v,["测试角度","偏振","扫描范围","测量轮数"])
-        v.addSpacing(10)
+        spec_card, spec_box = frame("summaryCard", False, 14, 10)
+        self.details = legend(spec_box, ["测试角度", "偏振", "扫描范围", "测量轮数"])
+        v.addWidget(spec_card)
+        v.addSpacing(6)
         line(v)
         self.ready_text=label("","positive")
         self.ready_icon = icon_label("check", "#008970")
@@ -685,53 +813,55 @@ class Workspace(QObject):
         r.start.setMinimumWidth(0)
 
     def plots(self):
-        self.display.plot_layout.setContentsMargins(0,4,0,0)
+        from utilities_qt import theme
+        p = theme.palette()
+        self.display.plot_layout.setContentsMargins(0, 0, 0, 0)
         self.display.plot_layout.setSpacing(0)
-        self.display.header.setContentsMargins(22,9,22,14)
-        self.display.header.setSpacing(13)
-        self.trace=label("","key")
-        self.trace.setStyleSheet("font-size:14px; color:#4f6686;")
+        self.display.header.setContentsMargins(20, 8, 20, 8)
+        self.display.header.setSpacing(12)
+        self.trace = label("", "key")
+        self.trace.setStyleSheet(f"font-size:13px; color:{p['text2']};")
         self.trace.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
-        self.legend_icon = icon_label("trace", "#1d62ed", 26)
-        self.legend_line = separator(18)
-        self.display.header.insertWidget(1,self.legend_line)
-        self.display.header.insertWidget(2,self.legend_icon)
-        self.display.header.insertWidget(3,self.trace)
-        stats, row=frame("statistics",True,0,0)
+        self.legend_icon = icon_label("trace", p["accent"], 22)
+        self.legend_line = separator(16)
+        self.display.header.insertWidget(1, self.legend_line)
+        self.display.header.insertWidget(2, self.legend_icon)
+        self.display.header.insertWidget(3, self.trace)
+        stats, row = frame("statistics", True, 0, 0)
         self.statistics = stats
-        row.setContentsMargins(0,0,0,0)
-        self.stats=[]
-        self.stat_blocks=[]
-        self.stat_titles=[]
-        self.units=[]
-        for title in ("单色仪波长","实时电流","样品台角度","探测器角度","采集点数"):
+        row.setContentsMargins(8, 6, 8, 6)
+        self.stats = []
+        self.stat_blocks = []
+        self.stat_titles = []
+        self.units = []
+        for title in ("单色仪波长", "实时电流", "样品台角度", "探测器角度", "采集点数"):
             if self.stats:
                 divider = QFrame()
                 divider.setObjectName("rule")
-                divider.setFixedSize(1, 42)
+                divider.setFixedSize(1, 34)
                 row.addWidget(divider, 0, Qt.AlignVCenter)
-            block, col=frame("stat",gap=5)
+            block, col = frame("stat", gap=3)
             col.setContentsMargins(16, 0, 4, 0)
             col.setAlignment(Qt.AlignVCenter)
-            self.stat_titles.append(label(title,"key"))
+            self.stat_titles.append(label(title, "key"))
             col.addWidget(self.stat_titles[-1])
-            v=number_label("electric" if title=="实时电流" else "measure")
+            v = number_label("electric" if title == "实时电流" else "measure")
             v.setText("—")
-            suffix=label("","key")
-            values = bar(v,suffix,None)
-            values.setSpacing(6)
+            suffix = label("", "key")
+            values = bar(v, suffix, None)
+            values.setSpacing(5)
             col.addLayout(values)
             self.units.append(suffix)
             self.stats.append(v)
             values.setAlignment(suffix, Qt.AlignBottom)
-            suffix.setContentsMargins(0,0,0,4)
+            suffix.setContentsMargins(0, 0, 0, 3)
             self.stat_blocks.append(block)
-            row.addWidget(block,1)
-        self.point_label=self.stats[-1]
+            row.addWidget(block, 1)
+        self.point_label = self.stats[-1]
         self.display.readout.hide()
         self.display.clear_button.hide()
-        self.display.plot_layout.addWidget(stats)
-        self.display.plot_layout.setStretch(1,1)
+        self.display.plot_layout.insertWidget(0, stats)
+        self.display.plot_layout.setStretch(2, 1)
 
     def records(self):
         r=self.r
@@ -1037,22 +1167,22 @@ class Workspace(QObject):
         field(3, detector_angle,"°")
         field(4,str(count),f" / {target}" if target else "")
 
-    def footer(self,outer):
-        bottom,row=frame("bottom",True,0,15)
-        bottom.setFixedHeight(38)
-        row.setContentsMargins(24,0,24,0)
-        self.machine,self.saved,self.clock_label=label(),label(),label()
+    def footer(self, outer):
+        bottom, row = frame("bottom", True, 0, 12)
+        bottom.setFixedHeight(30)
+        row.setContentsMargins(20, 0, 20, 0)
+        self.machine, self.saved, self.clock_label = label(), label(), label()
         row.setSpacing(8)
-        row.addWidget(icon_label("monitor"))
+        row.addWidget(icon_label("monitor", size=14))
         row.addWidget(self.machine)
         row.addStretch()
-        self.disk_icon = icon_label("disk")
+        self.disk_icon = icon_label("disk", size=14)
         row.addWidget(self.disk_icon)
         row.addWidget(self.saved)
-        row.addSpacing(11)
-        row.addWidget(separator(14))
-        row.addSpacing(11)
-        row.addWidget(icon_label("clock"))
+        row.addSpacing(8)
+        row.addWidget(separator(12))
+        row.addSpacing(8)
+        row.addWidget(icon_label("clock", size=14))
         row.addWidget(self.clock_label)
         outer.addWidget(bottom)
 
@@ -1062,6 +1192,25 @@ class Workspace(QObject):
         self.clock_label.setText(now.strftime("%Y-%m-%d    %H:%M:%S"))
         self.flask.setVisible(self.r.view.simulated)
         self.source.setText("模拟模式" if self.r.view.simulated else ("待核验" if self.r.station.locked else "仪器模式"))
+        dot_color = "#f59e0b" if self.r.station.locked else ("#38bdf8" if self.r.view.simulated else "#10b981")
+        self.conn_dot.setStyleSheet(f"border-radius:3px; background:{dot_color};")
+        self.quick_stop.setEnabled(self.area.stop.isEnabled())
+        # Dynamic contextual subtitle in top titlebar
+        if self.active == 0:
+            if r.session:
+                run = r.session.run
+                self.page_context.setText(f"{run['sample']}  ·  {run['recipe']['name']} v{run['recipe']['version']}")
+            elif self.display.run_mode:
+                rec = r.pick.currentText() or "请选择测量配方"
+                self.page_context.setText(f"配方测量  ·  {rec}")
+            else:
+                self.page_context.setText(f"手动扫描  ·  {self.axis.currentText()}")
+        elif self.active == 1:
+            self.page_context.setText("配方模板、波段分段与版本修订")
+        elif self.active == 2:
+            self.page_context.setText("测量归档、UV 曲线比对与原生 Excel 导出")
+        elif self.active == 3:
+            self.page_context.setText("机台档案核验与 160.8 nm 波长校准")
         from measurement.station import station_status
         status = station_status(r.station, r.view.simulated)
         if r.view.simulated:

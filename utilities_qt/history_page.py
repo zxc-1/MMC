@@ -56,7 +56,8 @@ class RecordFilter(QComboBox):
         option.subControls = QStyle.SC_ComboBoxFrame
         painter = QPainter(self)
         self.style().drawComplexControl(QStyle.CC_ComboBox, option, painter, self)
-        glyph("filter", "#35517a").paint(painter, self.rect().adjusted(11,11,-11,-11))
+        from utilities_qt import theme
+        glyph("filter", theme.palette()["icon"]).paint(painter, self.rect().adjusted(11,11,-11,-11))
         painter.end()
 
 
@@ -79,38 +80,36 @@ class HistoryPage(QWidget):
         self.exporting = False
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(16)
+        outer.setSpacing(14)
         self.sidebar, left = _panel()
         outer.addWidget(self.sidebar)
         right = QVBoxLayout()
-        right.setSpacing(16)
+        right.setSpacing(14)
         outer.addLayout(right, 1)
         self.build_list(left)
         self.build_chart(right)
         self.build_tables(right)
-        self.setStyleSheet("""
-          QLineEdit { min-height:32px; }
-          QPushButton { min-height:28px; }
-          QTabBar::tab { min-height:24px; }
-          QListWidget#runList { border:0; background:white; outline:0; }
-          QListWidget#runList::item { border-bottom:1px solid #e8edf4; }
-          QListWidget#runList::item:selected { background:#edf4ff; border-left:3px solid #2165ff; }
-          QListWidget#runList::item:hover:!selected { background:#f7faff; }
-          QLabel#listName { font-weight:600; font-size:16px; color:#15243a; }
-          QLabel#historyTitle { font-weight:600; font-size:22px; color:#15243a; }
-          QLabel#historyState { background:#eaf2ff; color:#175ee6; padding:3px 7px; border-radius:4px; font-size:13px; }
-          QFrame#historyTools { border-top:1px solid #e4ebf3; }
-          QFrame#historyFooter { background:#f8fafe; border-top:1px solid #e4ebf3; }
-          QPushButton#link { background:transparent; border:none; padding:3px 6px; color:#395477; }
-          QPushButton#link:hover { color:#185df5; background:#edf4ff; }
-          QPushButton#link:disabled { color:#a9b5c6; }
-          QFrame#metrics {background:#edf1f7; border-radius:6px;}
-          QPushButton#metric { border:0; background:transparent; color:#465c78; border-radius:4px; padding:3px 10px; }
-          QPushButton#metric:checked { background:white; color:#185df5; border:1px solid #d4e1f1; font-weight:600; }
-          QTabBar::tab { background:white; padding:15px 0; color:#4d6482; border-bottom:3px solid white; }
-          QTabBar::tab:selected { color:#175ff6; border-bottom-color:#1d62ed; font-weight:475; }
-          QTableView::item { border-bottom:1px solid #ebf0f7; }
-        """)
+        from utilities_qt import theme
+        def _apply_history_theme():
+            p = theme.palette()
+            self.setStyleSheet(theme.qss_history())
+            for control, icon, col in (
+                (self.import_button, "import", p["icon"]),
+                (self.uv, "uv", p["icon"]),
+                (self.export, "report", p["icon"]),
+                (self.archive, "archive", "#ffffff"),
+                (self.location, "folder", p["accent"]),
+            ):
+                action_icon(control, icon, col)
+            self.location.setStyleSheet(f"color:{p['accent']};")
+            self.valid.setStyleSheet(f"color:{p['ok']}; font-size:13.5px;")
+            self.series_icon.setPixmap(glyph("trace", p["ok"]).pixmap(24, 24))
+            if self.records.count():
+                highlight_name(self.records, self.records.currentRow())
+        self._apply_theme = _apply_history_theme
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
 
     def build_list(self, left):
         button = self.recipe.button
@@ -177,8 +176,7 @@ class HistoryPage(QWidget):
         head.setSpacing(12)
         for control, icon in ((self.import_button, "import"), (self.uv, "uv"),
                               (self.export, "report"), (self.archive, "archive")):
-            action_icon(control, icon, "#ffffff" if control is self.archive else "#2c405b")
-            control.setStyleSheet("padding:4px 13px;")
+            action_icon(control, icon, "#ffffff" if control is self.archive else None)
         for control, width in ((self.uv, 107), (self.export, 122), (self.archive, 112)):
             control.setFixedWidth(width)
         self.chart.addLayout(_inset(head, 17, 17))
@@ -348,8 +346,10 @@ class HistoryPage(QWidget):
             name = label(sample, "listName")
             name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             tag = label(state)
-            color = {"待复核":"#175ff6", "已归档":"#008874", "已保存":"#008874"}.get(state,"#ae6508")
-            tag.setStyleSheet(f"color:{color};font-size:14px;")
+            from utilities_qt import theme
+            p = theme.palette()
+            color = {"待复核": p["accent"], "已归档": p["ok"], "已保存": p["ok"]}.get(state, p["warn"])
+            tag.setStyleSheet(f"color:{color}; font-size:13px; font-weight:500;")
             row_layout = bar(name, dot(color), tag)
             row_layout.setSpacing(7)
             row_layout.setStretch(0, 1)

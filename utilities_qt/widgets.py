@@ -14,11 +14,12 @@ class PositionSpinBox(QDoubleSpinBox):
     """Keep the instrument's precision while shortening the displayed fraction."""
 
     def setUnit(self, unit):
+        from utilities_qt import theme
         if not hasattr(self, "_unit"):
             self._unit = QLabel(self)
             self._unit.setAttribute(Qt.WA_TransparentForMouseEvents)
             self._unit.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            self._unit.setStyleSheet("color:#566e8e; font-size:14px; padding:0;")
+        self._unit.setStyleSheet(f"color:{theme.palette()['text3']}; font-size:13px; padding:0;")
         self._unit.setText(unit)
         self.setAccessibleDescription(unit)
         self._positionUnit()
@@ -85,6 +86,8 @@ class RecordDelegate(QStyledItemDelegate):
     """Format numeric labels for display without changing editable or stored data."""
 
     def initStyleOption(self, option, index):
+        from utilities_qt import theme
+        p = theme.palette()
         super().initStyleOption(option, index)
         option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
         if index.column() == 0:
@@ -92,16 +95,17 @@ class RecordDelegate(QStyledItemDelegate):
                 option.text = option.text.zfill(2)
             if option.state & QStyle.State_Selected:
                 option.font.setBold(True)
-                option.palette.setColor(QPalette.HighlightedText, QColor("#1d62ed"))
+                option.palette.setColor(QPalette.HighlightedText, QColor(p["accent"]))
         if index.column() == 5 and index.data(Qt.ForegroundRole):
             option.palette.setBrush(QPalette.HighlightedText, index.data(Qt.ForegroundRole))
 
     def paint(self, painter, option, index):
+        from utilities_qt import theme
         super().paint(painter, option, index)
         if index.column() == 0 and option.state & QStyle.State_Selected:
             rect = QRect(option.rect)
             rect.setWidth(3)
-            painter.fillRect(rect, QColor("#1d62ed"))
+            painter.fillRect(rect, QColor(theme.palette()["accent"]))
 
 
 class ScanNameDelegate(RecordDelegate):
@@ -109,24 +113,26 @@ class ScanNameDelegate(RecordDelegate):
 
     def __init__(self, table):
         super().__init__(table)
-        from utilities_qt.appearance import glyph
-        self.normal = glyph("record", "#15243a")
-        self.selected = glyph("record", "#1d62ed")
 
     def initStyleOption(self, option, index):
+        from utilities_qt.appearance import glyph
+        from utilities_qt import theme
+        p = theme.palette()
         super().initStyleOption(option, index)
         option.text = str(index.data())
-        option.icon = self.selected if option.state & QStyle.State_Selected else self.normal
+        option.icon = glyph("record", p["accent"] if option.state & QStyle.State_Selected else p["text2"])
         option.features |= QStyleOptionViewItem.HasDecoration
-        option.decorationSize = QSize(16,16)
+        option.decorationSize = QSize(16, 16)
 
 
 class PolarizationDelegate(RecordDelegate):
     """Keep the original S/P values available for sorting and filtering."""
     def paint(self, painter, option, index):
+        from utilities_qt import theme
         text = index.data()
         if text not in ("S", "P"):
             return super().paint(painter, option, index)
+        p = theme.palette()
         opts = QStyleOptionViewItem(option)
         self.initStyleOption(opts, index)
         opts.text = ""
@@ -134,13 +140,13 @@ class PolarizationDelegate(RecordDelegate):
         painter.save()
         painter.setRenderHint(painter.Antialiasing)
         badge = QRect(option.rect)
-        badge.setSize(badge.size().boundedTo(QSize(23, 23)))
+        badge.setSize(badge.size().boundedTo(QSize(24, 22)))
         badge.moveCenter(option.rect.center())
-        badge.moveLeft(option.rect.left() + min(21, (option.rect.width() - badge.width()) // 2))
+        badge.moveLeft(option.rect.left() + min(18, (option.rect.width() - badge.width()) // 2))
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#edf4ff" if text == "S" else "#def6f0"))
+        painter.setBrush(QColor(p["badge_s_bg"] if text == "S" else p["badge_p_bg"]))
         painter.drawRoundedRect(badge, 5, 5)
-        painter.setPen(QColor("#2165ff" if text == "S" else "#008970"))
+        painter.setPen(QColor(p["badge_s_fg"] if text == "S" else p["badge_p_fg"]))
         painter.drawText(badge, Qt.AlignCenter, text)
         painter.restore()
 
@@ -149,25 +155,27 @@ class StatusDelegate(RecordDelegate):
     """Draw success only for committed, verified or valid records."""
     def __init__(self, table):
         super().__init__(table)
-        from utilities_qt.appearance import glyph
-        self.check = glyph("check", "#008970")
-        self.active = glyph("pulse", "#1d62ed")
-        self.waiting = glyph("circle", "#758aa7")
 
     def initStyleOption(self, option, index):
+        from utilities_qt.appearance import glyph
+        from utilities_qt import theme
+        p = theme.palette()
         super().initStyleOption(option, index)
         if option.text in ("已核验", "已保存", "有效"):
-            option.icon = self.check
-            color = QColor("#008970")
+            option.icon = glyph("check", p["ok"])
+            color = QColor(p["ok"])
         elif option.text == "采集中":
-            option.icon = self.active
-            color = QColor("#1d62ed")
+            option.icon = glyph("pulse", p["accent"])
+            color = QColor(p["accent"])
         elif option.text == "待测":
-            option.icon = self.waiting
-            color = QColor("#758aa7")
+            option.icon = glyph("circle", p["text3"])
+            color = QColor(p["text3"])
+        elif option.text == "待确认":
+            option.icon = glyph("circle", p["warn"])
+            color = QColor(p["warn"])
         else:
             return
-        option.decorationSize = QSize(16, 16)
+        option.decorationSize = QSize(15, 15)
         option.features |= QStyleOptionViewItem.HasDecoration
         option.palette.setColor(QPalette.Text, color)
         option.palette.setColor(QPalette.HighlightedText, color)
@@ -201,13 +209,15 @@ def bar(*items):
 
 def highlight_name(view, current):
     """List rows contain embedded labels, so they need the selection color too."""
+    from utilities_qt import theme
+    p = theme.palette()
     for i in range(view.count()):
         card = view.itemWidget(view.item(i))
         if card is not None:
             name = card.findChild(QLabel, "listName")
             if name:
-                color = "#1d62ed" if i == current else "#15243a"
-                name.setStyleSheet(f"color:{color}; font-weight:600; font-size:16px;")
+                color = p["accent"] if i == current else p["text1"]
+                name.setStyleSheet(f"color:{color}; font-weight:600; font-size:15px;")
 
 
 def dot(color):

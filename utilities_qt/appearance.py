@@ -146,8 +146,10 @@ def glyph(shape, color="#ffffff", gap=0):
     return icon
 
 
-def action_icon(button, name, color="#2c405b", gap=5):
+def action_icon(button, name, color=None, gap=5):
     """Qt adds two pixels between an icon and its caption."""
+    from utilities_qt import theme
+    color = color or theme.palette()["icon"]
     size = _tinted(name, color, gap).size()
     button.setIcon(glyph(name, color, gap))
     button.setIconSize(QSize(size.width()//2, size.height()//2))
@@ -170,9 +172,10 @@ def fit(button, title):
 
 
 def device_manager(w):
-    d=w.dmw
-    d.setStyleSheet(font_rule() + STYLE)
-    d.label_3.setPixmap(glyph("wave","#09699a").pixmap(36,36))
+    from utilities_qt import theme
+    d = w.dmw
+    d.setStyleSheet(font_rule() + theme.qss_dialog())
+    d.label_3.setPixmap(glyph("wave", theme.palette()["accent"]).pixmap(34, 34))
     d.label_4.setObjectName("deviceTitle")
     d.label_4.setText("MMC   设备管理器")
     d.label.setText("选择探测器和运动控制器。使用机台档案时，端口和型号需与档案一致。")
@@ -185,11 +188,11 @@ def device_manager(w):
     fit(d.cancel_button,"取消连接")
     for name in ("d_add","mc_add","d_sub","mc_sub"):
         button=getattr(d,name)
-        button.setFixedSize(34,34)
-    d.loading_bar.setFixedHeight(7)
+        button.setFixedSize(32,32)
+    d.loading_bar.setFixedHeight(6)
     d.loading_bar.setTextVisible(False)
-    d.layout().setContentsMargins(22,18,22,18)
-    d.layout().setSpacing(10)
+    d.layout().setContentsMargins(24,20,24,20)
+    d.layout().setSpacing(12)
     d.setMinimumSize(730,490)
     d.resize(826,560)
     for scroller in (d.scrollArea_2,d.scrollArea):
