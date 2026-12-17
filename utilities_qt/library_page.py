@@ -11,17 +11,18 @@ from PyQt5.QtWidgets import (
 from measurement.method import plan, template
 from measurement.filters import segments
 from utilities_qt.editor import RecipeEditor
-from utilities_qt.widgets import bar, dot, label, highlight_name, search_icon
-from utilities_qt.appearance import action_icon
+from utilities_qt.widgets import bar, dot, tint_dot, set_pill, label, highlight_name, search_icon
+from utilities_qt.appearance import action_icon, glyph
 
 
 STATUS = {"draft": "草稿", "published": "已发布", "retired": "已停用"}
-COLORS = {"draft": "#b96810", "published": "#008875", "retired": "#64748b"}
+_STATE_PILL = {"draft": "warn", "published": "ok", "retired": "neutral"}
 
 
 def button(text, name=""):
     control = QPushButton(text)
     control.setObjectName(name)
+    control.setCursor(Qt.PointingHandCursor)
     return control
 
 
@@ -36,8 +37,9 @@ def field(text, widget):
 
 def options():
     trigger = QToolButton()
+    trigger.setObjectName("rowMore")
     trigger.setText("•••")
-    trigger.setStyleSheet("color:#506784; font-size:11px;")
+    trigger.setCursor(Qt.PointingHandCursor)
     trigger.setToolTip("更多操作")
     trigger.setPopupMode(QToolButton.InstantPopup)
     trigger.setMenu(QMenu(trigger))
@@ -255,33 +257,6 @@ class InlineEditor(RecipeEditor):
             self.verified.toggled.connect(callback)
 
 
-STYLE = """
-QDialog {background:white;}
-QTabBar::tab:selected {background:white;}
-QFrame#panel {background:white; border:1px solid #d8e1ef; border-radius:7px;}
-QFrame#libraryFooter {border-bottom-left-radius:7px; border-bottom-right-radius:7px; background:#f8fafd; border-top:1px solid #e2e8f1;}
-QListWidget {background:white; border:0; border-top:1px solid #e2e8f1; outline:none;}
-QListWidget::item {border:0; border-bottom:1px solid #e5eaf1;}
-QListWidget::item:selected {background:#eaf3ff; border-left:3px solid #2563eb;}
-QListWidget::item:hover:!selected {background:#f7faff;}
-QLabel#recipeName {color:#15243a; font-size:22px; font-weight:600;}
-QLabel#version {font-size:13px;color:#1d62ed; background:#edf4ff; border-radius:4px; padding:3px 7px;}
-QLabel#bandHead {color:#526989; background:#f6f8fb; padding:9px; font-size:14px;}
-QLabel#bandCell {padding:9px; color:#213858;}
-QFrame#bandTable, QFrame#angles {background:white; border:1px solid #d6e0ef; border-radius:5px;}
-QPushButton#angle, QPushButton#link {
-    background:transparent; color:#205fe5; border:0; padding:3px; min-height:20px;
-}
-QPushButton#angle {background:#edf4ff; padding:2px 6px; font-size:13px;}
-QPushButton#link:hover {background:#e7f1ff;}
-QPushButton#link:disabled {color:#8d9bab;}
-QToolButton::menu-indicator {image:none;}
-QPlainTextEdit {font-size:15px; background:white; color:#193350; border:1px solid #d6e0ef; padding:5px;}
-QTabBar::tab {background:white; color:#536786; padding:17px 0; border-bottom:3px solid transparent;}
-QTabBar::tab:selected {color:#1d62ed; border-bottom:3px solid #1d62ed; font-weight:475;}
-"""
-
-
 def footer(*widgets):
     frame = QFrame()
     frame.setObjectName("libraryFooter")
@@ -318,6 +293,7 @@ class LibraryPage(QWidget):
 
     def _apply_theme(self):
         from utilities_qt import theme
+        from utilities_qt.workbench import retint_icon
         p = theme.palette()
         extra = ("""
             QLineEdit, QComboBox, QSpinBox { min-height:22px; padding:2px 6px; }
@@ -328,6 +304,11 @@ class LibraryPage(QWidget):
             QPushButton { min-height:28px; }
         """)
         self.setStyleSheet(theme.qss_library() + extra)
+        if hasattr(self, "_search_action"):
+            self._search_action.setIcon(glyph("search", p["icon"]))
+        for icon_widget in (getattr(self, "_layers_icon", None), getattr(self, "_summary_icon", None)):
+            if icon_widget is not None:
+                retint_icon(icon_widget, p["icon"])
         if hasattr(self, "save_button"):
             for control, icon, col in (
                 (self.save_button, "save", p["icon"]),
@@ -338,7 +319,17 @@ class LibraryPage(QWidget):
             ):
                 action_icon(control, icon, col)
         if hasattr(self, "list") and self.list.count():
+            st_colors = {"draft": p["warn"], "published": p["ok"], "retired": p["text3"]}
+            for i in range(self.list.count()):
+                card = self.list.itemWidget(self.list.item(i))
+                if card is not None and hasattr(card, "_state_key"):
+                    c = st_colors[card._state_key]
+                    tint_dot(card._state_dot, c)
+                    card._state_badge.setStyleSheet(f"font-size:12.5px; color:{c}; font-weight:600;")
             highlight_name(self.list, self.list.currentRow())
+        if hasattr(self, "summary"):
+            is_err = self.summary.property("error") is True
+            self.summary.setStyleSheet(f"color:{p['danger'] if is_err else p['text2']};")
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -379,7 +370,7 @@ class LibraryPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索配方或适用产品")
         self.search.setClearButtonEnabled(True)
-        search_icon(self.search)
+        self._search_action = search_icon(self.search)
         self.status = QComboBox()
         self.status.setFixedWidth(110)
         self.status.setStyleSheet("QComboBox {padding:3px 1px 3px 13px; font-size:14px;}"
@@ -400,10 +391,12 @@ class LibraryPage(QWidget):
         box.addWidget(self.list, 1)
         self.total = label("", "hint")
         self.compare = button("版本对比", "link")
-        action_icon(self.compare, "compare", "#1d62ed")
+        from utilities_qt import theme
+        action_icon(self.compare, "compare", theme.palette()["accent"])
         self.compare.clicked.connect(lambda: self.perform(self.recipe.compare_versions))
         from utilities_qt.workbench import icon_label
-        box.addWidget(footer(icon_label("layers", "#38506c"), self.total, None, self.compare))
+        self._layers_icon = icon_label("layers", theme.palette()["icon"])
+        box.addWidget(footer(self._layers_icon, self.total, None, self.compare))
 
     def setup_editor(self):
         self.box = QVBoxLayout(self.right)
@@ -437,15 +430,18 @@ class LibraryPage(QWidget):
         self.trial_button.clicked.connect(self.trial)
         self.publish_button = button("发布配方", "primary")
         self.publish_button.clicked.connect(lambda: self.perform(self.recipe.publish))
+        from utilities_qt import theme
+        p = theme.palette()
         for control, icon in ((self.save_button,"save"), (self.copy_button,"copy"),
                               (self.trial_button,"start"), (self.publish_button,"send")):
-            action_icon(control, icon, "#ffffff" if control is self.publish_button else "#2c405b")
+            action_icon(control, icon, "#ffffff" if control is self.publish_button else p["icon"])
         from utilities_qt.workbench import icon_label
-        buttons = footer(icon_label("summary", "#38506c", 18), self.summary, self.save_button, self.trial_button, self.publish_button)
+        self._summary_icon = icon_label("summary", p["icon"], 18)
+        buttons = footer(self._summary_icon, self.summary, self.save_button, self.trial_button, self.publish_button)
         buttons.layout().setStretch(1, 1)
         buttons.layout().setSpacing(12)
         self.trial_button.setObjectName("softPrimary")
-        action_icon(self.trial_button, "start")
+        action_icon(self.trial_button, "start", p["accent"])
         for action in (self.save_button, self.trial_button, self.publish_button, self.copy_button):
             action.setFixedWidth(112)
         self.box.addWidget(buttons)
@@ -484,9 +480,13 @@ class LibraryPage(QWidget):
             p = theme.palette()
             state = entry["status"]
             st_color = {"draft": p["warn"], "published": p["ok"], "retired": p["text3"]}[state]
+            st_dot = dot(st_color)
             badge = label(STATUS[state])
-            badge.setStyleSheet(f"font-size:13px; color:{st_color}; font-weight:500;")
-            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, dot(st_color), badge))
+            badge.setStyleSheet(f"font-size:12.5px; color:{st_color}; font-weight:600;")
+            card._state_key = state
+            card._state_dot = st_dot
+            card._state_badge = badge
+            lines.addLayout(bar(name, label(f"v{r['version']}", "hint"), None, st_dot, badge))
             angles = "、".join(f"{a:g}°" for a in r["angles"])
             try:
                 count = f"{len(plan(r))} 条扫描"
@@ -542,11 +542,7 @@ class LibraryPage(QWidget):
             return
         self.version.setText(f"v{data['version']}")
         self.state.setText("编辑中" if self.dirty else STATUS[state])
-        from utilities_qt import theme
-        p = theme.palette()
-        bg_map = {"draft": p["warn_soft"], "published": p["ok_soft"], "retired": p["elevated"]}
-        fg_map = {"draft": p["warn"], "published": p["ok"], "retired": p["text3"]}
-        self.state.setStyleSheet(f"font-size:12.5px; color:{fg_map[state]}; background:{bg_map[state]}; padding:2px 8px; border-radius:5px; font-weight:500;")
+        set_pill(self.state, "accent" if self.dirty else _STATE_PILL[state])
         self.editor = InlineEditor(data, self.right, embedded=True)
         self._fit_editor()
         editable = state == "draft" and not tested
@@ -566,6 +562,7 @@ class LibraryPage(QWidget):
             self.copy_button.setDisabled(True)
             self.cancel_action.setEnabled(True)
             self.state.setText("编辑中")
+            set_pill(self.state, "accent")
         self.validate()
 
     def validate(self):
@@ -573,6 +570,7 @@ class LibraryPage(QWidget):
             value, scans = self.editor._read()
         except ValueError as error:
             from utilities_qt import theme
+            self.summary.setProperty("error", True)
             self.summary.setStyleSheet(f"color:{theme.palette()['danger']};")
             self.summary.setText(str(error))
             self.save_button.setEnabled(False)
@@ -583,6 +581,7 @@ class LibraryPage(QWidget):
             self.editor.bands.counts[band].setText(str(count))
         points = sum(scan["count"] for scan in scans)
         from utilities_qt import theme
+        self.summary.setProperty("error", False)
         self.summary.setStyleSheet(f"color:{theme.palette()['text2']};")
         text = f"{len(scans):,} 条扫描    ·    {points:,} 个采集点"
         if value.get("record") and not value["record_verified"]:

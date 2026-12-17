@@ -13,7 +13,7 @@ from measurement.records import load_import, open_record, report_files, store_im
 from measurement.reporting import results
 from measurement.quality import boundary_checks
 from measurement.uv_compare import compare_csv
-from utilities_qt.widgets import ColumnLayout, dot, highlight_name, search_icon
+from utilities_qt.widgets import ColumnLayout, dot, tint_dot, set_pill, highlight_name, search_icon
 from utilities_qt.appearance import action_icon, glyph
 from utilities_qt.widgets import ask, bar, fill, label, open_file, table, StatusDelegate
 from utilities_qt.result_ui import ScanDialog, display
@@ -90,26 +90,53 @@ class HistoryPage(QWidget):
         self.build_chart(right)
         self.build_tables(right)
         from utilities_qt import theme
+        from utilities_qt.workbench import retint_icon
         def _apply_history_theme():
             p = theme.palette()
             self.setStyleSheet(theme.qss_history())
+            if hasattr(self, "_search_action"):
+                self._search_action.setIcon(glyph("search", p["icon"]))
             for control, icon, col in (
                 (self.import_button, "import", p["icon"]),
                 (self.uv, "uv", p["icon"]),
                 (self.export, "report", p["icon"]),
                 (self.archive, "archive", "#ffffff"),
                 (self.location, "folder", p["accent"]),
+                (self._folder_button, "folder", p["icon"]),
             ):
                 action_icon(control, icon, col)
             self.location.setStyleSheet(f"color:{p['accent']};")
-            self.valid.setStyleSheet(f"color:{p['ok']}; font-size:13.5px;")
-            self.series_icon.setPixmap(glyph("trace", p["ok"]).pixmap(24, 24))
+            self.valid.setStyleSheet(f"color:{p['ok']}; font-size:13.5px; font-weight:500;")
+            retint_icon(self.valid_icon, p["ok"])
+            retint_icon(self.series_icon, p["plot_refl"])
             if self.records.count():
+                for i in range(self.records.count()):
+                    cell = self.records.itemWidget(self.records.item(i))
+                    if cell is not None and hasattr(cell, "_state_label"):
+                        color = {"待复核": p["accent"], "已归档": p["ok"], "已保存": p["ok"]}.get(
+                            cell._state_label, p["warn"]
+                        )
+                        tint_dot(cell._state_dot, color)
+                        cell._state_tag.setStyleSheet(f"color:{color}; font-size:12.5px; font-weight:600;")
                 highlight_name(self.records, self.records.currentRow())
+            self._retheme_details()
         self._apply_theme = _apply_history_theme
         self._apply_theme()
         theme.subscribe(self._apply_theme)
         self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
+
+    def _retheme_details(self):
+        from utilities_qt import theme
+        p = theme.palette()
+        for row in range(self.details.rowCount()):
+            status_item = self.details.item(row, 6)
+            if status_item is None:
+                continue
+            color = QColor(p["ok"] if status_item.text() == "有效" else p["warn"])
+            for col in (5, 6):
+                item = self.details.item(row, col)
+                if item is not None:
+                    item.setForeground(color)
 
     def build_list(self, left):
         button = self.recipe.button
@@ -119,7 +146,7 @@ class HistoryPage(QWidget):
         self.search = QLineEdit()
         self.search.setPlaceholderText("样品、批次、配方或 Run 编号")
         self.search.setClearButtonEnabled(True)
-        search_icon(self.search)
+        self._search_action = search_icon(self.search)
         self.filter = RecordFilter()
         self.filter.setAccessibleName("按状态筛选")
         self.filter.setToolTip("按状态筛选")
@@ -142,9 +169,10 @@ class HistoryPage(QWidget):
         self.previous.setToolTip("上一页")
         self.next.setToolTip("下一页")
         self.page_number = label("", "hint")
-        folder = button("打开数据目录", lambda: open_file(self.recipe.lib.root), "link")
-        action_icon(folder, "folder", "#405b7e")
-        footer.setLayout(_inset(bar(folder, None, self.page_number, self.previous, self.next), 19, 19))
+        from utilities_qt import theme
+        self._folder_button = button("打开数据目录", lambda: open_file(self.recipe.lib.root), "link")
+        action_icon(self._folder_button, "folder", theme.palette()["icon"])
+        footer.setLayout(_inset(bar(self._folder_button, None, self.page_number, self.previous, self.next), 19, 19))
         left.addWidget(footer)
         self.search.textChanged.connect(self.filter_records)
         self.filter.currentIndexChanged.connect(self.filter_records)
@@ -180,10 +208,9 @@ class HistoryPage(QWidget):
         for control, width in ((self.uv, 107), (self.export, 122), (self.archive, 112)):
             control.setFixedWidth(width)
         self.chart.addLayout(_inset(head, 17, 17))
-        self.problem = label("", "hint")
+        self.problem = label("", "problemText")
         self.problem.setWordWrap(True)
         self.problem.setAlignment(Qt.AlignCenter)
-        self.problem.setStyleSheet("padding:10px;color:#a44026;")
         self.chart.addWidget(self.problem)
         tools = QFrame()
         tools.setObjectName("historyTools")
@@ -205,16 +232,19 @@ class HistoryPage(QWidget):
             self.metrics.append(metric)
             metric.clicked.connect(self.draw_result)
         self.metrics[0].setChecked(True)
+        from utilities_qt import theme
         from utilities_qt.workbench import icon_label
-        self.series_icon = icon_label("trace", "#008574", 26)
+        self.series_icon = icon_label("trace", theme.palette()["plot_refl"], 26)
         from utilities_qt.workbench import frame, separator, highlight_segment
         metrics, row = frame("metrics", True, 3, 1)
+        self.metrics_box = metrics
         for item in self.metrics:
-            item.setStyleSheet("min-height:20px; padding:3px 7px;")
             item.setFixedWidth(48)
+            item.setCursor(Qt.PointingHandCursor)
             highlight_segment(item)
             row.addWidget(item)
-        self.tools = _inset(bar(self.series_icon, self.key, self.pick, metrics, separator(18)), 16, 10)
+        self.tools_sep = separator(18)
+        self.tools = _inset(bar(self.series_icon, self.key, self.pick, metrics, self.tools_sep), 16, 10)
         self.tools.setStretch(1, 1)
         self.tools.setSpacing(12)
         self.tools.insertSpacing(4, 9)
@@ -244,10 +274,12 @@ class HistoryPage(QWidget):
             self.tabs.addTab(view, title)
         bottom.addWidget(self.tabs)
         bar_widget = QWidget()
+        from utilities_qt import theme
+        p = theme.palette()
         self.valid = label("", "hint")
-        self.valid.setStyleSheet("color:#00866e;font-size:14px;")
+        self.valid.setStyleSheet(f"color:{p['ok']}; font-size:13.5px; font-weight:500;")
         from utilities_qt.workbench import icon_label, separator
-        self.valid_icon = icon_label("check", "#00866e")
+        self.valid_icon = icon_label("check", p["ok"])
         self.valid_rule = separator(16)
         self.chunk = QSpinBox()
         self.chunk.setPrefix("页 ")
@@ -258,8 +290,8 @@ class HistoryPage(QWidget):
         self.change = button("选用记录", self.change_selection)
         self.open_report = button("查看文件", self.report_location)
         self.location = button("查看原始文件", lambda: open_file(self.path.parent), "link")
-        action_icon(self.location, "folder", "#1d62ed")
-        self.location.setStyleSheet("color:#1d62ed;")
+        action_icon(self.location, "folder", p["accent"])
+        self.location.setStyleSheet(f"color:{p['accent']};")
         actions = bar(self.valid_icon, self.valid, self.chunk, self.retest, self.change,
                       self.open_report, self.valid_rule, self.location)
         actions.setContentsMargins(0, 11, 12, 11)
@@ -349,8 +381,12 @@ class HistoryPage(QWidget):
             from utilities_qt import theme
             p = theme.palette()
             color = {"待复核": p["accent"], "已归档": p["ok"], "已保存": p["ok"]}.get(state, p["warn"])
-            tag.setStyleSheet(f"color:{color}; font-size:13px; font-weight:500;")
-            row_layout = bar(name, dot(color), tag)
+            tag.setStyleSheet(f"color:{color}; font-size:12.5px; font-weight:600;")
+            st_dot = dot(color)
+            cell._state_label = state
+            cell._state_dot = st_dot
+            cell._state_tag = tag
+            row_layout = bar(name, st_dot, tag)
             row_layout.setSpacing(7)
             row_layout.setStretch(0, 1)
             box.addLayout(row_layout)
@@ -380,6 +416,8 @@ class HistoryPage(QWidget):
             self.title.setText(fields[1])
             self.title.setToolTip(fields[1])
             self.state.setText(fields[4])
+            pill_kind = {"待复核": "accent", "已归档": "ok", "已保存": "ok"}.get(fields[4], "warn")
+            set_pill(self.state, pill_kind)
             self.state.show()
             self.context.setText(f"{fields[2]}    |    {fields[3]}    |    {fields[5]} 条扫描")
             self.context.setToolTip(str(path.parent.name))
@@ -511,7 +549,7 @@ class HistoryPage(QWidget):
             return
         tab = self.tabs.currentIndex()
         show_result = bool(self.data and tab in (0, 3))
-        for widget in [self.pick, *self.metrics]:
+        for widget in [self.pick, self.metrics_box, self.tools_sep, *self.metrics]:
             widget.setVisible(show_result)
         self.valid.setVisible(tab == 0)
         self.valid_rule.setVisible(tab == 0 and bool(self.valid.text()))
@@ -565,8 +603,10 @@ class HistoryPage(QWidget):
                          display(p), display(ave), status if ave is not None else "信号不足",
                          *map(display, uv)])
         fill(self.details, rows)
+        from utilities_qt import theme
+        p = theme.palette()
         for i, row in enumerate(rows):
-            color = QColor("#008574" if row[6] == "有效" else "#af630a")
+            color = QColor(p["ok"] if row[6] == "有效" else p["warn"])
             for col in (5, 6):
                 self.details.item(i,col).setForeground(color)
             font = self.details.item(i,5).font()

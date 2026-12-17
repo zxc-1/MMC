@@ -55,7 +55,7 @@ class ColumnLayout(QObject):
         header = table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setMinimumSectionSize(48)
-        header.setStyleSheet("QHeaderView::section {padding:0 2px 2px 21px; font-weight:450;}")
+        header.setStyleSheet("QHeaderView::section {padding:0 4px 2px 21px;}")
         header.setSectionResizeMode(QHeaderView.Fixed)
         header.sectionCountChanged.connect(self.fit)
         table.viewport().installEventFilter(self)
@@ -147,6 +147,9 @@ class PolarizationDelegate(RecordDelegate):
         painter.setBrush(QColor(p["badge_s_bg"] if text == "S" else p["badge_p_bg"]))
         painter.drawRoundedRect(badge, 5, 5)
         painter.setPen(QColor(p["badge_s_fg"] if text == "S" else p["badge_p_fg"]))
+        font = painter.font()
+        font.setBold(True)
+        painter.setFont(font)
         painter.drawText(badge, Qt.AlignCenter, text)
         painter.restore()
 
@@ -220,6 +223,20 @@ def highlight_name(view, current):
                 name.setStyleSheet(f"color:{color}; font-weight:600; font-size:15px;")
 
 
+def repolish(widget):
+    """Force Qt to re-evaluate dynamic QSS property selectors."""
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    widget.update()
+
+
+def set_pill(widget, kind):
+    """Apply a unified semantic pill role ('accent', 'ok', 'warn', 'danger', 'neutral')."""
+    widget.setProperty("pill", kind)
+    repolish(widget)
+    return widget
+
+
 def dot(color):
     indicator = label()
     indicator.setFixedSize(7, 7)
@@ -227,9 +244,15 @@ def dot(color):
     return indicator
 
 
+def tint_dot(indicator, color):
+    indicator.setStyleSheet(f"border-radius:3px; background:{color};")
+
+
 def search_icon(edit):
     from utilities_qt.appearance import glyph
-    edit.addAction(glyph("search", "#526887"), edit.LeadingPosition)
+    from utilities_qt import theme
+    action = edit.addAction(glyph("search", theme.palette()["icon"]), edit.LeadingPosition)
+    return action
 
 
 def panel():

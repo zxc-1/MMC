@@ -732,6 +732,8 @@ def main():
     if '--self-test' in sys.argv:
         return self_test()
     application = QApplication(sys.argv)
+    from utilities_qt import theme
+    theme.load_preference()
     root = Path(QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.DocumentsLocation)) / 'MMC-Station'
     root.mkdir(parents=True, exist_ok=True)
     lock = QtCore.QLockFile(str(root / 'station.lock'))

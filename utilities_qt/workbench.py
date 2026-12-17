@@ -1,136 +1,15 @@
 """Arrange the original MMC controls and the shared plot in the measurement workspace."""
 from datetime import datetime
-from pathlib import Path
 from PyQt5.QtCore import Qt, QSize, QTimer, QEvent, QObject
 from PyQt5.QtGui import QColor, QFont, QIcon
 from PyQt5.QtWidgets import (QDialog, QFrame, QVBoxLayout, QHBoxLayout, QGridLayout,
-    QStackedWidget, QPushButton, QComboBox, QTabBar, QMenu, QCheckBox, QGraphicsDropShadowEffect,
+    QStackedWidget, QPushButton, QComboBox, QTabBar, QMenu, QCheckBox,
     QSizePolicy, QPlainTextEdit, QAbstractSpinBox, QScrollArea)
 from measurement.method import ROLES, plan
-from utilities_qt.widgets import label, bar, ColumnLayout, PolarizationDelegate, ScanNameDelegate, StatusDelegate, dot
-from utilities_qt.appearance import action_icon, artwork, glyph
-
-
-THEME = """
-QMainWindow, QWidget#centralwidget {background:#eff3f8;}
-QWidget {color:#15243a; font-size:15px; font-weight:450;}
-QFrame#panel, QFrame#frame_9, QFrame#frame_10, QFrame#frame_2 {
- background:#fff; border:1px solid #dce4ee; border-radius:7px;}
-QFrame#top {background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #0c1b32,stop:0.5 #122645,stop:1 #10223b); border:0;}
-QFrame#top QPushButton {background:transparent; border:none; border-radius:0; padding:0;
- color:#c5d3e7; font-weight:400; font-size:16px; border-bottom:0;}
-QFrame#top QPushButton:hover, QFrame#top QPushButton:checked {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #122847,stop:1 #193b68); color:white;}
-QFrame#top QPushButton:disabled {color:#a8bad2;}
-QFrame#top QLabel#wordmark {color:white; font-size:25px; font-weight:700; padding:0;}
-QFrame#connection {background:#1d3453; color:#cbe1fe; border:1px solid #3f5673; border-radius:5px;}
-QLabel#modeName {color:#bfdefe; font-size:14px; font-weight:450;}
-QFrame#modeStrip {background:#edf1f7; border-radius:7px;}
-QFrame#modeStrip QPushButton {color:#465c79; background:transparent; border:none; font-weight:475; font-size:16px;}
-QFrame#modeStrip QPushButton:checked {color:#2165f7; background:white; border:1px solid #dce5ef;}
-QPushButton {background:white; border:1px solid #d4deeb; color:#2c405b; font-size:14px; padding:4px 10px; border-radius:5px;}
-QPushButton#primary, QPushButton#begin_scan_button, QPushButton#begin_scan_button_3, QPushButton#begin_scan_button_4 {
- background:#1d62ed; color:white; border-color:#195ee9;}
-QPushButton#master_stop_button {background:#fff6f6; color:#db3039; border:1px solid #ffbdc2;}
-QPushButton#link {background:transparent; color:#2166f7; border:none; padding:0 3px;}
-QPushButton#master_stop_button:disabled, QPushButton:disabled, QPushButton#primary:disabled {color:#91a0b6;background:#f0f4fa; border-color:#e2eaf3;}
-QPushButton#primary:hover, QPushButton#begin_scan_button:hover {background:#154cca;}
-QPushButton#link:hover {background:#eaf3ff;}
-QLabel#headline {font-size:27px; font-weight:600; color:#15243a;}
-QLabel#key {color:#5e7188; font-size:14px;}
-QLabel#hint {font-size:14px; color:#556c8b;}
-QLabel#positive {color:#008970; font-weight:450; font-size:14px;}
-QLabel#number {color:#1960fc; font-size:18px; font-weight:600;}
-QLabel#datum {font-weight:600; color:#122642; font-size:16px;}
-QLabel#heading, QLabel#plotTitle {font-weight:600;font-size:18px;color:#15243a;}
-QFrame#statistics {background:#f8fafd; border-top:1px solid #e0e8f2;}
-QFrame#statistics QLabel#measure, QFrame#statistics QLabel#electric {font-size:28px;font-weight:700;}
-QFrame#statistics QLabel#electric {color:#1d62ed;}
-QFrame#rule {background:#e5ebf3; border:none;}
-QLabel#runHint {background:#eff6ff; padding:7px;color:#1851b9;font-size:13px;}
-QLabel#runHint[attention="true"] {background:#fff3da;color:#874404;}
-QFrame#bottom {background:#f8fafd; border-top:1px solid #dce6f2;}
-QFrame#bottom QLabel {color:#506784;font-size:13px;}
-QTableView {outline:none; font-weight:450; color:#15243a; font-size:15px; background:white;alternate-background-color:white;selection-background-color:#eaf3ff;selection-color:#143f79; border:0;}
-QTableView::item {border:0;border-bottom:1px solid #e5ebf3;padding:3px 5px;}
-QTableView[aligned="true"]::item {padding:0 2px 0 19px;}
-QHeaderView::section {background:#f6f8fb;color:#60728a;border:none;border-top:1px solid #dfe7f0;border-bottom:1px solid #dfe7f0;font-size:14px; font-weight:450; padding:5px;}
-QTabBar {font-size:16px;}
-QTabBar::tab {border:0;border-bottom:3px solid transparent; font-size:16px; color:#566c8a; background:white;}
-QTabBar::tab:selected {background:white;color:#1a62f4; border-bottom:2px solid #1d62ed;}
-QProgressBar {background:#e7edf6;}
-QProgressBar::chunk {background:#1d62ed;}
-QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox {border:1px solid #d4deeb; border-radius:6px; padding:3px 11px;}
-QComboBox::drop-down {border:0;}
-QFrame#progress QLabel#number {font-size:22px;}
-QFrame#live QLabel#number {font-size:16px;}
-QFrame#live QLabel#runHint[confirmed="true"] {font-size:14px; padding:0;}
-QFrame#live QLabel#version {color:#1d62ed; background:#edf4ff; border-radius:4px; padding:1px 7px; font-size:13px;}
-QFrame#controls QPushButton {min-height:36px; font-size:16px; border-radius:7px;}
-QFrame#modeStrip QPushButton {min-height:30px;}
-QFrame#manual QComboBox, QFrame#manual QSpinBox, QFrame#manual QDoubleSpinBox,
-QFrame#setup QLineEdit, QFrame#setup QComboBox {min-height:32px; font-size:15px;}
-QFrame#target QPushButton {min-height:30px;}
-QFrame#statistics QLabel#key, QFrame#frame_9 QLabel#key {font-size:14px;}
-QFrame#runBar QPushButton#link[checkable="true"] {font-size:16px; min-height:53px; border-radius:0; padding:0 6px; color:#566b88; border-bottom:3px solid transparent;}
-QFrame#runBar QLabel#planCount {color:#1d62ed; background:#edf4ff; font-size:13px; border-radius:4px;}
-QFrame#runBar QPushButton:checked {background:white; color:#2165ff; border-bottom:3px solid #2165ff;}
-QFrame#top QPushButton:checked:disabled {color:white;}
-QFrame#frame_9 QLabel#status_label {color:#008970;}
-QFrame#target QPushButton#move_pos_button {background:#edf4ff; border-color:#c8dafe; color:#2165ff;}
-QFrame#setup QLabel#number {font-size:14px; padding:3px 7px; border-radius:4px; background:#edf4ff;}
-QFrame#live QLabel#runHint[confirmed="true"] {color:#008970; background:white;}
-QFrame#statistics QLabel#key {color:#465973;}
-QFrame#recordButtons QPushButton {color:#284462;}
-QTabBar::tab:first {margin-left:22px;}
-QTabBar::tab {font-weight:450; margin:0 14px; padding:15px 0;}
-QTabBar::tab:selected {font-weight:475; border-bottom:3px solid #1d62ed;}
-QToolBar {spacing:4px;}
-QToolBar::separator {background:#dce4ee; margin:9px 5px; width:1px;}
-QScrollBar:vertical {background:#f8fafd; width:7px;}
-QScrollBar::handle:vertical {background:#c6d4e4; border-radius:2px; min-height:26px; margin:0 1px;}
-QToolBar QToolButton:checked {background:#edf4ff;}
-QFrame#frame_9 QProgressBar {margin:0;}
-QTableView::item:selected {background:#eaf3ff;}
-QFrame#runBar QPushButton#link[checkable="true"]:checked {color:#1d62ed; border-bottom:3px solid #1d62ed; border-radius:0;}
-QFrame#setup QComboBox, QFrame#live QLabel#datum {font-size:15px;}
-QFrame#top QPushButton:checked {color:white; font-weight:475;}
-QFrame#manual QSpinBox::up-button, QFrame#manual QSpinBox::down-button,
-QFrame#panel QSpinBox::up-button, QFrame#panel QSpinBox::down-button {
-    width:26px; border:none; background:transparent; }
-QTableView QCheckBox {padding-left:9px;}
-QFrame#manual QCheckBox {spacing:8px; font-size:14px;}
-QFrame#stat QLabel#key {font-weight:450;}
-QFrame#manual QLabel#fieldCaption, QFrame#setup QLabel#fieldCaption {
- color:#465c79; font-weight:475; font-size:14px;}
-QFrame#manual QLabel#status_label {font-size:14px;}
-QFrame#setup QLabel#number {font-size:13px;}
-QFrame#live QLabel#datum {font-size:16px;}
-QFrame#statistics QFrame#rule {background:#dce4ee;}
-QFrame#statistics {border-bottom-left-radius:6px; border-bottom-right-radius:6px;}
-QFrame#runBar QComboBox, QFrame#planBar QComboBox {padding:3px 1px 3px 10px; min-height:24px; font-size:14px;}
-QFrame#controls QPushButton {font-weight:475;}
-QFrame#target QPushButton, QFrame#recordButtons QPushButton {font-weight:450; color:#2c405b;}
-QComboBox::drop-down {width:38px; border:0;}
-QFrame#runBar QComboBox::drop-down, QFrame#planBar QComboBox::drop-down {width:26px;}
-QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {border-color:#79a8f8;}
-QFrame#planBar QLabel#hint {font-size:14px;}
-QFrame#progress QLabel#key {font-size:14px;}
-QToolButton {padding:6px;}
-"""
-
-
-_icons = (Path(__file__).resolve().parents[1] / "res").as_posix()
-THEME += """
-QFrame#manual QCheckBox::indicator, QTableView QCheckBox::indicator {
- width:16px; height:16px; image:url("%(icons)s/workspace/unchecked.png");}
-QFrame#manual QCheckBox::indicator:checked, QTableView QCheckBox::indicator:checked {
- image:url("%(icons)s/workspace/checked.png");}
-QComboBox::down-arrow {image:url("%(icons)s/workspace/chevron.png"); width:14px; height:14px;}
-QFrame#manual QSpinBox::up-arrow, QFrame#panel QSpinBox::up-arrow {
-    image:url("%(icons)s/chevron-up.png"); width:12px; height:12px;}
-QFrame#manual QSpinBox::down-arrow, QFrame#panel QSpinBox::down-arrow {
-    image:url("%(icons)s/chevron.png"); width:12px; height:12px;}
-""" % {"icons": _icons}
+from utilities_qt.widgets import (label, bar, ColumnLayout, PolarizationDelegate,
+    ScanNameDelegate, StatusDelegate, dot, tint_dot, repolish)
+from utilities_qt.appearance import action_icon, glyph
+from utilities_qt.typography import apply_mono
 
 
 def frame(name, horizontal=False, margin=0, gap=8):
@@ -153,18 +32,28 @@ def icon_label(name, color=None, size=16):
     from utilities_qt import theme
     color = color or theme.palette()["icon"]
     icon = label()
+    icon._glyph_name = name
+    icon._glyph_size = size
     icon.setPixmap(glyph(name, color).pixmap(size, size))
     icon.setFixedSize(size, size)
     return icon
 
 
+def retint_icon(widget, color):
+    if hasattr(widget, "_glyph_name"):
+        size = getattr(widget, "_glyph_size", 16)
+        widget.setPixmap(glyph(widget._glyph_name, color).pixmap(size, size))
+
+
 def number_label(kind):
     widget = label("", kind)
-    font = widget.font()
-    # The portable face has wider digits and capitals than the native Mac face.
-    compact = ".AppleSystemUIFont" not in font.families()
-    font.setLetterSpacing(QFont.AbsoluteSpacing, (-0.8 if kind == "headline" else -1.0) if compact else -.35)
-    widget.setFont(font)
+    if kind in ("wavelength", "electric", "measure"):
+        apply_mono(widget)
+    else:
+        font = widget.font()
+        compact = ".AppleSystemUIFont" not in font.families()
+        font.setLetterSpacing(QFont.AbsoluteSpacing, (-0.8 if kind == "headline" else -1.0) if compact else -.35)
+        widget.setFont(font)
     return widget
 
 
@@ -191,6 +80,7 @@ def toggle_icon(button, shape, active, idle):
 def push(title, callback, kind=""):
     b = QPushButton(title)
     b.setObjectName(kind)
+    b.setCursor(Qt.PointingHandCursor)
     b.clicked.connect(callback)
     return b
 
@@ -258,7 +148,7 @@ class RailButton(QPushButton):
         self.setCursor(Qt.PointingHandCursor)
 
     def paintEvent(self, event):
-        from PyQt5.QtGui import QPainter, QColor
+        from PyQt5.QtGui import QPainter, QColor, QPen
         from utilities_qt import theme
         p = theme.palette()
         painter = QPainter(self)
@@ -266,19 +156,23 @@ class RailButton(QPushButton):
         active = self.isChecked()
         hovered = self.underMouse() and self.isEnabled()
         if active:
-            painter.setPen(Qt.NoPen)
+            painter.setPen(QPen(QColor(p["rail_active_border"]), 1.0))
             painter.setBrush(QColor(p["rail_active_bg"]))
             painter.drawRoundedRect(self.rect().adjusted(2, 1, -2, -1), 9, 9)
+            painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(p["rail_active_fg"]))
-            painter.drawRoundedRect(0, 12, 3, self.height() - 24, 1.5, 1.5)
+            painter.drawRoundedRect(0, 11, 3, self.height() - 22, 1.5, 1.5)
         elif hovered:
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 16))
+            painter.setBrush(QColor(255, 255, 255, 18))
             painter.drawRoundedRect(self.rect().adjusted(2, 1, -2, -1), 9, 9)
         color = p["rail_active_fg"] if active else (p["rail_icon_hover"] if hovered else p["rail_icon"])
         if not self.isEnabled():
-            color = "#3d4c63"
-        pix = glyph(self.icon_name, color).pixmap(18, 18)
+            color = p["rail_disabled"]
+        if self.icon_name in ("sun", "moon"):
+            pix = theme.vector_pixmap(self.icon_name, color, 18)
+        else:
+            pix = glyph(self.icon_name, color).pixmap(18, 18)
         painter.drawPixmap((self.width() - 18) // 2, 7, pix)
         font = painter.font()
         font.setPixelSize(10)
@@ -437,15 +331,20 @@ class Workspace(QObject):
         self.spectral_action = menu.addAction("光谱运算", toolbar.spectral)
         menu.addAction("清空显示", toolbar.clear)
 
+        self.theme_toggle = RailButton("切换暗室光学模式 / 瑞士浅色模式", "暗室", "moon")
+        self.theme_toggle.setCheckable(False)
+        self.theme_toggle.clicked.connect(lambda: theme.toggle_theme(persist=True))
+        col.addWidget(self.theme_toggle, 0, Qt.AlignHCenter)
+
         self.options = RailButton("机台设置与原 MMC 菜单", "设置", "gear")
         self.options.setCheckable(False)
         self.options.clicked.connect(lambda: menu.exec_(self.options.mapToGlobal(self.options.rect().topRight())))
         col.addWidget(self.options, 0, Qt.AlignHCenter)
 
-        help_button = RailButton("MMC 使用手册", "手册", "help")
-        help_button.setCheckable(False)
-        help_button.clicked.connect(toolbar.manual)
-        col.addWidget(help_button, 0, Qt.AlignHCenter)
+        self.help_button = RailButton("MMC 使用手册", "手册", "help")
+        self.help_button.setCheckable(False)
+        self.help_button.clicked.connect(toolbar.manual)
+        col.addWidget(self.help_button, 0, Qt.AlignHCenter)
         shell_row.addWidget(rail)
 
         # 2. Integrated 50px Desktop Titlebar
@@ -463,35 +362,53 @@ class Workspace(QObject):
         mode, group = frame("connection", True, 0, 7)
         mode.setFixedHeight(30)
         group.setContentsMargins(12, 0, 12, 0)
-        self.conn_dot = dot("#10b981")
+        self.conn_dot = dot(theme.palette()["ok"])
         group.addWidget(self.conn_dot)
-        self.flask = icon_label("flask", "#38bdf8", 14)
+        self.flask = icon_label("flask", theme.palette()["accent"], 14)
         group.addWidget(self.flask)
         self.source = label("", "modeName")
         group.addWidget(self.source)
         row.addWidget(mode)
 
-        self.theme_toggle = push("明亮模式", theme.toggle_theme, "themeToggle")
-        self.theme_toggle.setToolTip("切换暗室光学模式 / 瑞士浅色模式")
-        row.addWidget(self.theme_toggle)
-
         self.quick_stop = push("停止", self.area.stop.click, "quickStop")
         self.quick_stop.setToolTip("紧急停止当前运动与采集")
-        self.quick_stop.setIcon(glyph("stop", "#ffffff", gap=4))
+        self.quick_stop.setProperty("active", "false")
+        self.quick_stop.setIcon(glyph("stop", theme.palette()["danger"], gap=4))
         self.quick_stop.setIconSize(QSize(12, 12))
         row.addWidget(self.quick_stop)
         main_col.addWidget(top)
 
+    def _sync_breadcrumb(self):
+        r = self.r
+        self.page_title.setText(self.PAGE_TITLES[self.active])
+        if self.active == 0:
+            if r.session:
+                run = r.session.run
+                self.page_context.setText(f"{run['sample']}  ·  {run['recipe']['name']} v{run['recipe']['version']}")
+            elif self.display.run_mode:
+                rec = r.pick.currentText() or "请选择测量配方"
+                self.page_context.setText(f"配方测量  ·  {rec}")
+            else:
+                self.page_context.setText(f"手动扫描  ·  {self.axis.currentText()}")
+        elif self.active == 1:
+            self.page_context.setText("配方模板、波段分段与版本修订")
+        elif self.active == 2:
+            self.page_context.setText("测量归档、UV 曲线比对与原生 Excel 导出")
+        elif self.active == 3:
+            self.page_context.setText("机台档案核验与 160.8 nm 波长校准")
+
     def apply_theme(self):
         from utilities_qt import theme
         p = theme.palette()
-        self.theme_toggle.setText("明亮模式" if theme.is_dark() else "暗室模式")
-        for b in self.nav:
+        self.theme_toggle.short_label = "浅色" if theme.is_dark() else "暗室"
+        self.theme_toggle.icon_name = "sun" if theme.is_dark() else "moon"
+        for b in (*self.nav, self.theme_toggle, self.options, self.help_button):
             b.update()
+        retint_icon(self.flask, p["accent"])
         if hasattr(self, "trace"):
             self.trace.setStyleSheet(f"font-size:13px; color:{p['text2']};")
         if hasattr(self, "legend_icon"):
-            self.legend_icon.setPixmap(glyph("trace", p["accent"]).pixmap(22, 22))
+            retint_icon(self.legend_icon, p["accent"])
         if hasattr(self, "r"):
             for button, icon in ((self.r.run_mode, "layers"), (self.r.manual, "config")):
                 toggle_icon(button, icon, p["accent"], p["icon"])
@@ -499,6 +416,28 @@ class Workspace(QObject):
             action_icon(self.queue_link, "list", p["accent"], 3)
         if hasattr(self, "directory"):
             action_icon(self.directory, "folder", p["accent"], 3)
+        if hasattr(self, "manage_button"):
+            action_icon(self.manage_button, "layers", p["accent"], 3)
+        if hasattr(self, "locate_button"):
+            action_icon(self.locate_button, "target", p["icon"], 4)
+        for icon_widget, color in (
+            (getattr(self, "progress_done", None), p["ok"]),
+            (getattr(self, "manual_ready", None), p["ok"]),
+            (getattr(self, "ready_icon", None), p["ok"]),
+            (getattr(self, "confirmed", None), p["ok"]),
+            (getattr(self, "elapsed_icon", None), p["icon"]),
+            (getattr(self, "path_icon", None), p["icon"]),
+            (getattr(self, "ports_icon", None), p["icon"]),
+            (getattr(self, "footer_monitor_icon", None), p["icon"]),
+            (getattr(self, "disk_icon", None), p["icon"]),
+            (getattr(self, "clock_icon", None), p["icon"]),
+        ):
+            if icon_widget is not None:
+                retint_icon(icon_widget, color)
+        if hasattr(self, "state_dot"):
+            tint_dot(self.state_dot, p["ok"])
+        if hasattr(self, "area"):
+            self.area.stop.setIcon(glyph("stop", p["danger"], gap=8))
         for spin, move, home, _ in self.manual.moves:
             action_icon(move, "move", p["accent"])
             action_icon(home, "home", p["icon"])
@@ -510,6 +449,7 @@ class Workspace(QObject):
             self.display.canvas.apply_theme()
         for t in (*self.record_panel.tables, self.r.plan, self.r.steps):
             t.viewport().update()
+        self.status()
 
     @property
     def active(self):
@@ -545,7 +485,7 @@ class Workspace(QObject):
         elif previous == 3:
             self.extra[3].wave.leave()
         self.pages.setCurrentWidget(self.extra[index] if index else self.work)
-        self.page_title.setText(self.PAGE_TITLES[index])
+        self._sync_breadcrumb()
         for i,button in enumerate(self.nav):
             button.setChecked(i==index)
         if index==2:
@@ -582,11 +522,13 @@ class Workspace(QObject):
         progress.addSpacing(14)
         progress.setContentsMargins(0, 0, 0, 0)
         self.progress_heading=label("总进度","heading")
-        self.progress_done = icon_label("check", "#008970")
+        self.progress_done = icon_label("check", p["ok"])
         self.progress_done.hide()
         self.manual_done = False
         self.percent=label("0%","number")
+        apply_mono(self.percent)
         self.count, self.timer_text = label("","key"), label("","key")
+        apply_mono(self.timer_text)
         self.finished_count = label("", "key")
         self.finished_count.hide()
         progress.addLayout(bar(self.progress_done,self.progress_heading,None,self.finished_count,self.percent))
@@ -605,12 +547,13 @@ class Workspace(QObject):
             b.setMinimumSize(0,36)
             b.setMaximumSize(16777215, 16777215)
             b.setSizePolicy(QSizePolicy.Expanding,QSizePolicy.Fixed)
+            b.setCursor(Qt.PointingHandCursor)
             actions.addWidget(b, 158 if b is self.area.stop else 194)
             b.setIconSize(QSize(26,18))
         for start in (*self.manual.starts, r.start):
             start.setIcon(glyph("start",gap=8))
         self.area.stop.setText("停止")
-        self.area.stop.setIcon(glyph("stop","#db3039",gap=8))
+        self.area.stop.setIcon(glyph("stop", p["danger"], gap=8))
         r.pause.setIcon(glyph("pause",gap=8))
         r.pause.setText("暂停采集")
         r.pause.setObjectName("primary")
@@ -629,9 +572,11 @@ class Workspace(QObject):
         self.manual.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.manual.scroll.setMinimumSize(0,0)
         self.manual.scroll.setWidget(panel)
+        from utilities_qt import theme
+        p = theme.palette()
         self.manual.status.setMinimumWidth(0)
         self.manual.status.setMaximumWidth(170)
-        self.manual_ready = icon_label("check", "#008970")
+        self.manual_ready = icon_label("check", p["ok"])
         v.addLayout(bar(label("设备控制","heading"),None,self.manual_ready,self.manual.status))
         self.axis=QComboBox()
         self.axis.addItems(["单色仪","样品台旋转","样品台平移","联动扫描","探测器旋转","样品角度"])
@@ -668,7 +613,7 @@ class Workspace(QObject):
         line(v)
         v.addSpacing(7)
         self.queue_link=push("指令队列",self.open_queue,"link")
-        action_icon(self.queue_link, "list", "#1d62ed", 3)
+        action_icon(self.queue_link, "list", p["accent"], 3)
         v.addLayout(bar(label("扫描参数","heading"),None,self.queue_link))
         v.addSpacing(3)
         self.scan_stack=QStackedWidget()
@@ -688,13 +633,14 @@ class Workspace(QObject):
         self.auto.toggled.connect(self.manual.autosave.setChecked)
         self.manual.autosave.toggled.connect(self.auto.setChecked)
         self.directory=push("选择目录",self.manual.directory.trigger,"link")
-        action_icon(self.directory, "folder", "#1d62ed", 3)
+        action_icon(self.directory, "folder", p["accent"], 3)
         storage = QVBoxLayout()
         storage.setSpacing(8)
         storage.addLayout(bar(self.auto,None,self.directory))
         self.path=label("","key")
         self.path.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        storage.addLayout(bar(icon_label("folder"), self.path))
+        self.path_icon = icon_label("folder")
+        storage.addLayout(bar(self.path_icon, self.path))
         v.addLayout(storage)
         v.addStretch()
         self.axis.currentIndexChanged.connect(self.sync_axis)
@@ -727,6 +673,7 @@ class Workspace(QObject):
                 spin.setUnit("mm" if i==2 else "°")
         for j,b in enumerate(self.buttons[:3]):
             b.setVisible(visible and not self.display.run_mode and i!=5 and j==self.scan_stack.currentIndex())
+        self._sync_breadcrumb()
 
     def recipe_controls(self):
         r=self.r
@@ -742,9 +689,11 @@ class Workspace(QObject):
         grid_fields(v,[("样品编号",r.sample),("样品尺寸",r.sizebox),("批次编号",r.batch),("操作员",r.operator)], row_height=50)
         v.addSpacing(5)
         line(v)
-        manage = push("管理配方", lambda:self.show_page(1), "link")
-        action_icon(manage, "layers", "#1d62ed", 3)
-        v.addLayout(bar(label("测量配方","heading"),None,manage))
+        from utilities_qt import theme
+        p = theme.palette()
+        self.manage_button = push("管理配方", lambda:self.show_page(1), "link")
+        action_icon(self.manage_button, "layers", p["accent"], 3)
+        v.addLayout(bar(label("测量配方","heading"),None,self.manage_button))
         v.addWidget(r.pick)
         spec_card, spec_box = frame("summaryCard", False, 14, 10)
         self.details = legend(spec_box, ["测试角度", "偏振", "扫描范围", "测量轮数"])
@@ -752,14 +701,15 @@ class Workspace(QObject):
         v.addSpacing(6)
         line(v)
         self.ready_text=label("","positive")
-        self.ready_icon = icon_label("check", "#008970")
+        self.ready_icon = icon_label("check", p["ok"])
         v.addLayout(bar(label("测量准备","heading"),None,self.ready_icon,self.ready_text))
-        v.addLayout(bar(icon_label("ports"),r.desc))
+        self.ports_icon = icon_label("ports")
+        v.addLayout(bar(self.ports_icon, r.desc))
         v.addStretch()
         live,b=frame("live",gap=18)
         self.recipe_stack.addWidget(live)
         self.state = label("","positive")
-        self.state_dot = dot("#008970")
+        self.state_dot = dot(p["ok"])
         sample_block = QVBoxLayout()
         sample_block.setSpacing(16)
         sample_block.addLayout(bar(label("当前样品","heading"),None,self.state_dot,self.state))
@@ -791,7 +741,7 @@ class Workspace(QObject):
             grid.addWidget(field,row*2+1,col)
             self.info.append(field)
         b.addLayout(grid)
-        self.confirmed = icon_label("check", "#008970")
+        self.confirmed = icon_label("check", p["ok"])
         r.notice.setStyleSheet("padding:0;")
         notice = bar(self.confirmed, r.notice)
         notice.setStretch(1,1)
@@ -810,7 +760,19 @@ class Workspace(QObject):
             scroll.setWidget(f)
             self.recipe_stack.addWidget(scroll)
         r.pick.currentIndexChanged.connect(self.preview)
+        for field in (r.sample, r.sizebox, r.operator):
+            field.textChanged.connect(self._sync_ready)
+        r.pick.currentIndexChanged.connect(self._sync_ready)
         r.start.setMinimumWidth(0)
+
+    def _sync_ready(self):
+        ready = self.r.start.isEnabled()
+        self.ready_icon.setVisible(ready)
+        self.ready_text.setText("准备就绪" if ready else "待核对")
+        ready_flag = "true" if ready else "false"
+        if self.ready_text.property("ready") != ready_flag:
+            self.ready_text.setProperty("ready", ready_flag)
+            repolish(self.ready_text)
 
     def plots(self):
         from utilities_qt import theme
@@ -834,7 +796,13 @@ class Workspace(QObject):
         self.stat_blocks = []
         self.stat_titles = []
         self.units = []
-        for title in ("单色仪波长", "实时电流", "样品台角度", "探测器角度", "采集点数"):
+        for title, kind in (
+            ("单色仪波长", "wavelength"),
+            ("实时电流", "electric"),
+            ("样品台角度", "measure"),
+            ("探测器角度", "measure"),
+            ("采集点数", "measure"),
+        ):
             if self.stats:
                 divider = QFrame()
                 divider.setObjectName("rule")
@@ -845,9 +813,9 @@ class Workspace(QObject):
             col.setAlignment(Qt.AlignVCenter)
             self.stat_titles.append(label(title, "key"))
             col.addWidget(self.stat_titles[-1])
-            v = number_label("electric" if title == "实时电流" else "measure")
+            v = number_label(kind)
             v.setText("—")
-            suffix = label("", "key")
+            suffix = label("", "unit")
             values = bar(v, suffix, None)
             values.setSpacing(5)
             col.addLayout(values)
@@ -875,9 +843,9 @@ class Workspace(QObject):
         row.addWidget(r.summary,1)
         self.pol, self.band = QComboBox(), QComboBox()
         for cb in (self.pol,self.band):
-            cb.setFixedWidth(100)
+            cb.setFixedWidth(116)
             cb.currentTextChanged.connect(lambda text, box=cb: box.setFixedWidth(
-                max(100, box.fontMetrics().horizontalAdvance(text) + 44)))
+                max(116, box.fontMetrics().horizontalAdvance(text) + 46)))
             row.addWidget(cb)
             cb.currentIndexChanged.connect(self.filter_plan)
         self.record_panel.layout.insertWidget(0,self.plan_bar)
@@ -900,13 +868,13 @@ class Workspace(QObject):
         row.addSpacing(12)
         row.addWidget(self.log_tab)
         row.addStretch()
-        locate = push("定位当前", self.locate, "link")
-        action_icon(locate, "target", "#405978", 4)
-        locate.setStyleSheet("color:#405978;")
-        row.addWidget(locate)
+        from utilities_qt import theme
+        self.locate_button = push("定位当前", self.locate, "locateBtn")
+        action_icon(self.locate_button, "target", theme.palette()["icon"], 4)
+        row.addWidget(self.locate_button)
         row.addWidget(separator(18))
         self.state_filter=QComboBox()
-        self.state_filter.setFixedWidth(100)
+        self.state_filter.setFixedWidth(116)
         self.state_filter.addItems(["全部状态","已核验","待测","采集中","待确认"])
         self.state_filter.currentIndexChanged.connect(self.filter_steps)
         row.addWidget(self.state_filter)
@@ -925,10 +893,11 @@ class Workspace(QObject):
         self.record_panel.tabs.addTab(self.queue,"指令队列")
         self.queue_index=self.record_panel.tabs.indexOf(self.queue)
         self.record_buttons, actions = frame("recordButtons",True,0,7)
-        actions.setContentsMargins(0,12,21,12)
-        actions.setSpacing(9)
+        actions.setContentsMargins(0,10,18,10)
+        actions.setSpacing(8)
         for button, icon in zip(self.record_panel.tools, ("calc", "save", "trash")):
             action_icon(button, icon)
+            button.setCursor(Qt.PointingHandCursor)
             actions.addWidget(button)
         self.record_panel.tabs.setCornerWidget(self.record_buttons)
         if len(self.record_panel.tables)>1:
@@ -1006,9 +975,10 @@ class Workspace(QObject):
             cb.clear()
             cb.addItem(name)
             cb.addItems(list(dict.fromkeys(r.plan.item(i,col).text() for i in range(r.plan.rowCount()))))
-            cb.setFixedWidth(100)
+            cb.setFixedWidth(116)
             cb.blockSignals(False)
         self.filter_plan()
+        self._sync_breadcrumb()
 
     def fit_statistics(self):
         live = self.display.run_mode
@@ -1090,6 +1060,7 @@ class Workspace(QObject):
         self.filter_steps()
         if state == "scanning" and r.steps.currentRow() == run["cursor"]:
             r.steps.scrollToItem(r.steps.item(run["cursor"], 0), r.steps.PositionAtCenter)
+        self._sync_breadcrumb()
         self.update_values()
 
     def update_values(self):
@@ -1099,8 +1070,11 @@ class Workspace(QObject):
         self.stat_titles[1].setText("末点电流" if completed else "实时电流")
         if completed != self.manual_done:
             self.manual_done = completed
-            self.progress_heading.setStyleSheet("font-size:14px;color:#008970;" if completed else "")
-            self.area.progress.setStyleSheet("QProgressBar::chunk {background:#0ba58d;}" if completed else "")
+            flag = "true" if completed else "false"
+            self.progress_heading.setProperty("completed", flag)
+            repolish(self.progress_heading)
+            self.area.progress.setProperty("completed", flag)
+            repolish(self.area.progress)
             self.percent.setVisible(not completed)
             self.finished_count.setVisible(completed)
             self.progress_done.setVisible(completed)
@@ -1172,8 +1146,10 @@ class Workspace(QObject):
         bottom.setFixedHeight(30)
         row.setContentsMargins(20, 0, 20, 0)
         self.machine, self.saved, self.clock_label = label(), label(), label()
+        apply_mono(self.clock_label)
         row.setSpacing(8)
-        row.addWidget(icon_label("monitor", size=14))
+        self.footer_monitor_icon = icon_label("monitor", size=14)
+        row.addWidget(self.footer_monitor_icon)
         row.addWidget(self.machine)
         row.addStretch()
         self.disk_icon = icon_label("disk", size=14)
@@ -1182,43 +1158,44 @@ class Workspace(QObject):
         row.addSpacing(8)
         row.addWidget(separator(12))
         row.addSpacing(8)
-        row.addWidget(icon_label("clock", size=14))
+        self.clock_icon = icon_label("clock", size=14)
+        row.addWidget(self.clock_icon)
         row.addWidget(self.clock_label)
         outer.addWidget(bottom)
 
     def status(self):
+        from utilities_qt import theme
+        p = theme.palette()
         r=self.r
         now=datetime.now()
         self.clock_label.setText(now.strftime("%Y-%m-%d    %H:%M:%S"))
         self.flask.setVisible(self.r.view.simulated)
         self.source.setText("模拟模式" if self.r.view.simulated else ("待核验" if self.r.station.locked else "仪器模式"))
-        dot_color = "#f59e0b" if self.r.station.locked else ("#38bdf8" if self.r.view.simulated else "#10b981")
-        self.conn_dot.setStyleSheet(f"border-radius:3px; background:{dot_color};")
+        dot_color = p["warn"] if self.r.station.locked else (p["accent"] if self.r.view.simulated else p["ok"])
+        tint_dot(self.conn_dot, dot_color)
+        busy = self.r.busy()
+        active_run = busy or bool(r.session and r.session.state in ("scanning", "stopping"))
         self.quick_stop.setEnabled(self.area.stop.isEnabled())
-        # Dynamic contextual subtitle in top titlebar
-        if self.active == 0:
-            if r.session:
-                run = r.session.run
-                self.page_context.setText(f"{run['sample']}  ·  {run['recipe']['name']} v{run['recipe']['version']}")
-            elif self.display.run_mode:
-                rec = r.pick.currentText() or "请选择测量配方"
-                self.page_context.setText(f"配方测量  ·  {rec}")
-            else:
-                self.page_context.setText(f"手动扫描  ·  {self.axis.currentText()}")
-        elif self.active == 1:
-            self.page_context.setText("配方模板、波段分段与版本修订")
-        elif self.active == 2:
-            self.page_context.setText("测量归档、UV 曲线比对与原生 Excel 导出")
-        elif self.active == 3:
-            self.page_context.setText("机台档案核验与 160.8 nm 波长校准")
+        active_flag = "true" if (active_run and self.quick_stop.isEnabled()) else "false"
+        if self.quick_stop.property("active") != active_flag:
+            self.quick_stop.setProperty("active", active_flag)
+            repolish(self.quick_stop)
+        self.quick_stop.setIcon(glyph("stop", "#ffffff" if active_flag == "true" else p["danger"], gap=4))
+        self._sync_breadcrumb()
         from measurement.station import station_status
         status = station_status(r.station, r.view.simulated)
         if r.view.simulated:
             from html import escape
             parts = [escape(value.strip()) for value in status.split("|")]
             self.machine.setTextFormat(Qt.RichText)
-            self.machine.setText(parts[0] + "&#160;&#160;&#160;&#160;<span style='color:#ccdaeb'>│</span>" +
-                                 "".join(f"&#160;&#160;&#160;&#160;&#160;<span style='color:#00a38a;font-size:10px'>●</span>&#160;&#160;{v}" for v in parts[1:]))
+            self.machine.setText(
+                parts[0]
+                + f"&#160;&#160;&#160;&#160;<span style='color:{p['border_strong']}'>│</span>"
+                + "".join(
+                    f"&#160;&#160;&#160;&#160;&#160;<span style='color:{p['ok']};font-size:10px'>●</span>&#160;&#160;{v}"
+                    for v in parts[1:]
+                )
+            )
         else:
             self.machine.setTextFormat(Qt.PlainText)
             self.machine.setText(status)
@@ -1230,10 +1207,8 @@ class Workspace(QObject):
         directory = str(self.area.directory())
         self.path.setToolTip(directory)
         self.path.setText(directory)
-        self.manual_ready.setVisible("就绪" in self.manual.status.text() and not self.r.busy())
-        self.ready_icon.setVisible(r.start.isEnabled())
-        self.ready_text.setText("准备就绪" if r.start.isEnabled() else "待核对")
-        busy=self.r.busy()
+        self.manual_ready.setVisible("就绪" in self.manual.status.text() and not busy)
+        self._sync_ready()
         self.axis_action.setEnabled(not busy and r.session is None and not self.r.view.refresh_positions)
         self.spectral_action.setEnabled(not busy and r.session is None and not self.display.run_mode)
         self.manual.autosave.setEnabled(not busy and r.session is None)

@@ -2,7 +2,7 @@
 from functools import lru_cache
 
 import numpy as np
-from matplotlib import font_manager
+from matplotlib import font_manager, patheffects as pe
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.image import AxesImage
@@ -93,7 +93,7 @@ class Spectrum:
         ax.set_axisbelow(True)
         ax.grid(True, axis="y", color=p["plot_grid"], linewidth=.75)
         ax.grid(True, axis="x", color=p["plot_grid_x"], linewidth=.7, linestyle=(0, (3, 3)))
-        ax.tick_params(length=0, pad=6, labelsize=10, colors=p["plot_axis"])
+        ax.tick_params(length=3.5, width=.8, pad=6, labelsize=10, color=p["plot_spine"], labelcolor=p["plot_axis"])
         ax.xaxis.set_major_locator(MaxNLocator(nbins=12, steps=(1, 2, 2.5, 5, 10)))
         ax.yaxis.set_major_locator(MaxNLocator(nbins=7))
         ax.margins(x=.015, y=.11)
@@ -115,9 +115,12 @@ class Spectrum:
                 self._captions.append(caption)
         self.shade = None
         self.selected = None
-        self.guide = LineCollection([], transform=ax.get_xaxis_transform(), linewidths=.8,
+        self.guide = LineCollection([], transform=ax.get_xaxis_transform(), linewidths=.85,
                                     linestyles=(0, (3, 3)), alpha=.55, zorder=3)
         ax.add_collection(self.guide, autolim=False)
+        self.hguide = LineCollection([], transform=ax.get_yaxis_transform(), linewidths=.75,
+                                     linestyles=(0, (3, 3)), alpha=.32, zorder=3)
+        ax.add_collection(self.hguide, autolim=False)
         marker = MarkerStyle("o")
         self.point = PathCollection([marker.get_path().transformed(marker.get_transform())],
                                     sizes=[190, 48], offset_transform=ax.transData,
@@ -128,14 +131,31 @@ class Spectrum:
         ax.add_artist(self.tooltip)
         self._hide()
 
+    def _style_legend(self, p):
+        leg = self.ax.legend_
+        if leg is None:
+            return
+        for handle, line in zip(leg.get_lines(), self.ax.lines):
+            handle.set_color(line.get_color())
+        frame = leg.get_frame()
+        if frame is not None:
+            frame.set_facecolor(p["plot_legend_bg"])
+            frame.set_edgecolor(p["plot_legend_ec"])
+            frame.set_alpha(0.92)
+        for text in leg.get_texts():
+            text.set_color(p["text2"])
+
     def retheme(self):
         from utilities_qt import theme
         p = theme.palette()
         ax = self.ax
+        prev_selected = self.selected
         ax.set_facecolor(p["plot_bg"])
         ax.grid(True, axis="y", color=p["plot_grid"], linewidth=.75)
         ax.grid(True, axis="x", color=p["plot_grid_x"], linewidth=.7, linestyle=(0, (3, 3)))
-        ax.tick_params(length=0, pad=6, labelsize=10, colors=p["plot_axis"])
+        if ax.get_yscale() != "linear":
+            ax.grid(True, which="minor", axis="y", color=p["plot_grid_minor"], linewidth=0.55)
+        ax.tick_params(length=3.5, width=.8, pad=6, labelsize=10, color=p["plot_spine"], labelcolor=p["plot_axis"])
         for edge, spine in ax.spines.items():
             spine.set_color(p["plot_spine"])
         for caption in getattr(self, "_captions", ()):
@@ -146,6 +166,8 @@ class Spectrum:
             self.tooltip.apply_theme()
         if ax.lines:
             self.refresh()
+            if prev_selected is not None:
+                self.select(prev_selected)
         else:
             self.clear_shade()
 
@@ -168,8 +190,16 @@ class Spectrum:
         for i, line in enumerate(ax.lines):
             if i == 0:
                 line.set_color(color)
+                if theme.is_dark():
+                    line.set_path_effects([
+                        pe.Stroke(linewidth=6.0, foreground=color, alpha=0.16),
+                        pe.Normal(),
+                    ])
+                else:
+                    line.set_path_effects([])
             else:
                 line.set_color(p["plot_colors"][i % len(p["plot_colors"])])
+                line.set_path_effects([])
             line.set_linewidth(2.0 if i == 0 else 1.7)
             count = len(line.get_xdata())
             line.set_marker("o" if count == 1 or (count < 100 and not reflectance) else "")
@@ -177,9 +207,7 @@ class Spectrum:
             line.set_markeredgewidth(.7)
             line.set_markeredgecolor(p["plot_bg"])
         if len(ax.lines) != 1:
-            if ax.legend_ is not None:
-                for handle, line in zip(ax.legend_.get_lines(), ax.lines):
-                    handle.set_color(line.get_color())
+            self._style_legend(p)
             return
         data = ax.lines[0].get_xydata()
         valid = np.isfinite(data).all(axis=1)
@@ -208,7 +236,7 @@ class Spectrum:
             self._display(ax.lines[0], self.selected)
 
     def _hide(self):
-        for artist in (self.tooltip, self.point, self.guide):
+        for artist in (self.tooltip, self.point, self.guide, self.hguide):
             artist.set_visible(False)
 
     def _display(self, line, index):
@@ -219,8 +247,10 @@ class Spectrum:
         color = line.get_color()
         self.guide.set_segments([[(x, 0), (x, 1)]])
         self.guide.set_color(color)
+        self.hguide.set_segments([[(0, y), (1, y)]])
+        self.hguide.set_color(color)
         self.point.set_offsets([(x, y), (x, y)])
-        self.point.set_facecolors([to_rgba(color, .15), color])
+        self.point.set_facecolors([to_rgba(color, .18), color])
         xunit = {"Wavelength (nm)": " nm", "Angle (deg)": "°",
                  "Position (mm)": " mm"}.get(self.ax.get_xlabel(), "")
         yunit = {"Signal (pA)": " pA", "Signal (V)": " V",
@@ -237,7 +267,7 @@ class Spectrum:
         self.tooltip.caption.set_text(caption)
         self.tooltip.reading.set_text(reading)
         self.tooltip.xy = (x, y)
-        for artist in (self.tooltip, self.point, self.guide):
+        for artist in (self.tooltip, self.point, self.guide, self.hguide):
             artist.set_visible(True)
 
     def select(self, index):

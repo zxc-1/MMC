@@ -1,7 +1,7 @@
 """Operator acknowledgement at an existing Session confirmation boundary."""
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QPushButton, QVBoxLayout
-from utilities_qt.widgets import label, bar, dot
+from utilities_qt.widgets import label, bar, dot, tint_dot
 from measurement.method import ROLES
 
 
@@ -31,7 +31,11 @@ class SwitchDialog(QDialog):
         self.setWindowTitle("MMC  ·  光路切换确认")
         self.setWindowModality(Qt.WindowModal)
         self.setFixedWidth(496)
-        self._apply_theme = lambda: self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self.warn_dot = dot(theme.palette()["warn"])
+        def _apply_switch_theme():
+            self.setStyleSheet(font_rule() + theme.qss_dialog())
+            tint_dot(self.warn_dot, theme.palette()["warn"])
+        self._apply_theme = _apply_switch_theme
         self._apply_theme()
         theme.subscribe(self._apply_theme)
         self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
@@ -48,7 +52,7 @@ class SwitchDialog(QDialog):
         head_box.setContentsMargins(24, 18, 24, 16)
         head_box.setSpacing(6)
         self.banner = label("等待人工切换", "warning")
-        title_row = bar(dot("#f59e0b"), self.banner, None)
+        title_row = bar(self.warn_dot, self.banner, None)
         title_row.setSpacing(9)
         head_box.addLayout(title_row)
         self.detail = label("", "hint")
@@ -108,6 +112,7 @@ class SwitchDialog(QDialog):
         for b in (self.stop, self.later, self.confirm):
             b.setAutoDefault(False)
             b.setDefault(False)
+            b.setCursor(Qt.PointingHandCursor)
         foot_row.addWidget(self.stop)
         foot_row.addStretch()
         foot_row.addWidget(self.later)

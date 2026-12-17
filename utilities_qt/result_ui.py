@@ -25,7 +25,10 @@ class PlotReview(QDialog):
         from utilities_qt.typography import font_rule
         self.display = host.view.display
         self.plot: MplCanvas = self.display.canvas
-        self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self._apply_theme = lambda: self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
 
     def exec(self):
         panel = self.display

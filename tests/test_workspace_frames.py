@@ -329,3 +329,25 @@ class WorkspaceFrames(WindowCase):
         self.assertGreaterEqual(device.ports[next(iter(device.ports))].height(), 38)
         self.assertTrue(device.calibrate_button.isVisible())
         self.assertFalse(device.editor.tabs.widget(0).verticalScrollBar().isVisible())
+
+    def test_returning_from_history_preserves_plot_header_order_and_theme_keeps_cursor(self):
+        from utilities_qt import theme
+        canvas = self.w.display.canvas
+        canvas.pts = [(130., 12.), (160.8, 45.), (220., 18.)]
+        canvas.spectrum.select(1)
+        self.app.processEvents()
+        theme.set_theme(True)
+        self.addCleanup(theme.set_theme, False)
+        self.app.processEvents()
+        self.assertEqual(canvas.spectrum.selected, 1)
+        self.assertTrue(canvas.spectrum.tooltip.get_visible())
+        self.ws.show_page(2)
+        self.app.processEvents()
+        self.assertIn("归档", self.ws.page_context.text())
+        self.ws.show_page(0)
+        self.app.processEvents()
+        lay = self.w.display.plot_layout
+        header_idx = next(i for i in range(lay.count()) if lay.itemAt(i).layout() is self.w.display.header)
+        canvas_idx = lay.indexOf(canvas)
+        self.assertEqual(canvas_idx, header_idx + 1)
+        self.assertLess(self.w.display.title.mapTo(self.w, QPoint()).y(), canvas.mapTo(self.w, QPoint()).y())

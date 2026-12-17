@@ -4,6 +4,7 @@ from PyQt5.QtWidgets import QDialog, QFrame, QGridLayout, QHBoxLayout, QPushButt
 
 from measurement.manual_control import position_summary
 from utilities_qt.widgets import bar, label
+from utilities_qt.typography import apply_mono
 
 
 class ExitPosition(QDialog):
@@ -15,7 +16,10 @@ class ExitPosition(QDialog):
         self.jobs = host.station_controls.jobs
         self.setWindowTitle("MMC  ·  退出回位")
         self.setMinimumWidth(480)
-        self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self._apply_theme = lambda: self.setStyleSheet(font_rule() + theme.qss_dialog())
+        self._apply_theme()
+        theme.subscribe(self._apply_theme)
+        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -43,7 +47,7 @@ class ExitPosition(QDialog):
                 rule.setFixedWidth(1)
                 grid.addWidget(rule, 0, i * 2 - 1, 2, 1)
             c = label(cap, "axis")
-            v = label(val, "value")
+            v = apply_mono(label(val, "value"))
             c.setAlignment(Qt.AlignCenter)
             v.setAlignment(Qt.AlignCenter)
             grid.addWidget(c, 0, i * 2)
@@ -66,6 +70,7 @@ class ExitPosition(QDialog):
         self.park.clicked.connect(self.start)
         for button in (self.skip, self.cancel, self.park):
             button.setAutoDefault(False)
+            button.setCursor(Qt.PointingHandCursor)
         self.cancel.setFocus()
         foot_row.addWidget(self.skip)
         foot_row.addStretch()
