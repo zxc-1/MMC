@@ -43,7 +43,7 @@ from utilities_qt import panels, settings_actions
 from utilities_qt import axis_actions, connect_devices, device_manager, machine_settings
 from utilities_qt import update_position_displays
 import webbrowser
-from utilities.config import load_config_devman, save_config_devman, load_config, reset_config
+from utilities.config import load_config_devman, save_config_devman, load_config, reset_config, resolve_settings_dir
 from utilities_qt.plot import MplCanvas
 from utilities_qt.scan_events import ScanEvents, _in_run
 import weakref
@@ -78,13 +78,20 @@ if not QApplication.instance():
 digital_7_italic_22 = None
 digital_7_16 = None
 
+def _has_enabler(filename: str) -> bool:
+    return any(
+        os.path.isfile(candidate)
+        for candidate in (filename, os.path.join(appDir, filename), os.path.join(exeDir, filename))
+    )
+
+
 # Determines which enabler files exist - these will enable certain experimental or advanced sections of the program.
-SHOW_FILTER_WHEEL = os.path.isfile('enable.exp')
+SHOW_FILTER_WHEEL = _has_enabler('enable.exp')
 # SHOW_SAMPLE_MOVEMENT = os.path.isfile('enable.adv')
 SHOW_SAMPLE_MOVEMENT = True
 # SHOW_DETECTOR_ROTATION = os.path.isfile('enable.adv')
 SHOW_DETECTOR_ROTATION = True
-ALLOW_DUMMY_MODE = os.path.isfile('enable.dev')
+ALLOW_DUMMY_MODE = _has_enabler('enable.dev')
 
 # Classes.
 
@@ -132,7 +139,10 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.heartbeat = self.runtime.heartbeat
         self.recipe = None
         self.station_controls = None
-        self.settings_dir = appDir
+        self.settings_dir = resolve_settings_dir(
+            appDir,
+            QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppConfigLocation),
+        )
         self.global_scan_id = 0
         self.scan_start_delay = 0.0
         self.detection_delay = 0.0
@@ -184,7 +194,7 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.movement_sensitive_buttons_disabled = False
 
         self.movement_mults_load_success = False
-        self.load_config(appDir, False)
+        self.load_config(self.settings_dir, False)
 
         self.manual_position = 0  # 0 nm
         self.startpos = 0
@@ -257,7 +267,7 @@ class MMC_Main(QMainWindow, ScanEvents):
         if answer == 0:
             log.info('Exiting program and saving current configuration.')
             try:
-                self.save_config(appDir + '/config.ini')
+                self.save_config(os.path.join(self.settings_dir, 'config.ini'))
             except Exception as exc:
                 log.error('Failed to save configuration on exit:', exc)
                 self.QMessageBoxWarning("保存配置失败", f"未能写入配置文件，将继续断开设备并退出：\n{exc}")
@@ -419,7 +429,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             'Save Configuration', 'Save current configuration? This will override the configuration saved from the previous exit.')
 
         if answer == QMessageBox.Yes:
-            self.save_config(appDir + '/config.ini')
+            self.save_config(os.path.join(self.settings_dir, 'config.ini'))
 
     def save_config(self, path: str):
         from utilities_qt.configuration import save
@@ -443,8 +453,12 @@ class MMC_Main(QMainWindow, ScanEvents):
         return device_manager.restore_layout(self, path)
 
     def load_queue_file(self):
+        queue_dir = next(
+            (d for d in ('./queues', os.path.join(appDir, 'queues'), os.path.join(exeDir, 'queues')) if os.path.isdir(d)),
+            './queues',
+        )
         queueFileName, _ = QFileDialog.getOpenFileName(
-            self, "Open Queue File", directory='./queues', filter='*.txt')
+            self, "Open Queue File", directory=queue_dir, filter='*.txt')
 
         if queueFileName == '':
             log.debug('No file selected.')

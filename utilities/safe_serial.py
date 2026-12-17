@@ -24,12 +24,12 @@
 
 import time
 import serial
-from threading import Lock
+from threading import Lock, RLock
 from utilities import log
 # from _typeshed import ReadableBuffer
 
 safe_ports = {}
-_registry = Lock()
+_registry = RLock()
 
 
 def safe_close(port):
@@ -81,6 +81,8 @@ class _SafeSerial:
                 self._closed = True
 
     def close(self):
+        if self._closed:
+            return
         with _registry, self._m:
             if self._closed:
                 return

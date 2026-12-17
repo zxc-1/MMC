@@ -182,7 +182,10 @@ def connect_devices(host, *, automatic=False):
                 "Connecting may initialize instruments and home axes. Check the ports, "
                 "calibration and motion area before proceeding. Continue?") != QMessageBox.Yes:
             return
-        host.save_config_devman(host.settings_dir + '/devman.ini')
+        try:
+            host.save_config_devman(host.settings_dir + '/devman.ini')
+        except OSError as exc:
+            log.warn('Could not save device manager layout:', exc)
     try:
         host.connect_devices_thread.configure(host.dummy, detectors, controllers, host.station, profile,
                                               automatic=automatic)
@@ -226,7 +229,11 @@ def save_layout(host, path: str):
                        motion_controller_spinbox_indices, detector_model_spinbox_indices, motion_controller_model_spinbox_indices)
 
 def restore_layout(host, path: str):
-    devman_config = load_config_devman(path)
+    try:
+        devman_config = load_config_devman(path)
+    except (ValueError, OSError) as exc:
+        log.warn('Ignoring invalid device manager layout:', exc)
+        return None
 
     if devman_config is None:
         log.error('Failed to load previous device manager layout.')
@@ -248,13 +255,17 @@ def restore_layout(host, path: str):
     host.update_num_motion_controllers_ui(force=True)
 
     for i in range(host.num_detectors):
-        host.detector_rows.ports[i].setCurrentIndex(
-            devman_config['detectorIndices'][i])
-        host.detector_rows.models[i].setCurrentIndex(
-            devman_config['detectorModelIndices'][i])
+        det_idx = devman_config['detectorIndices'][i]
+        if 0 <= det_idx < host.detector_rows.ports[i].count():
+            host.detector_rows.ports[i].setCurrentIndex(det_idx)
+        det_mod_idx = devman_config['detectorModelIndices'][i]
+        if 0 <= det_mod_idx < host.detector_rows.models[i].count():
+            host.detector_rows.models[i].setCurrentIndex(det_mod_idx)
 
     for i in range(host.num_motion_controllers):
-        host.controller_rows.ports[i].setCurrentIndex(
-            devman_config['controllerIndices'][i])
-        host.controller_rows.models[i].setCurrentIndex(
-            devman_config['controllerModelIndices'][i])
+        ctrl_idx = devman_config['controllerIndices'][i]
+        if 0 <= ctrl_idx < host.controller_rows.ports[i].count():
+            host.controller_rows.ports[i].setCurrentIndex(ctrl_idx)
+        ctrl_mod_idx = devman_config['controllerModelIndices'][i]
+        if 0 <= ctrl_mod_idx < host.controller_rows.models[i].count():
+            host.controller_rows.models[i].setCurrentIndex(ctrl_mod_idx)

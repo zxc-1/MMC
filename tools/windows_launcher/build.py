@@ -1,5 +1,6 @@
 """Build only the native Windows launcher. No downloads or system installation."""
 import argparse
+import ast
 import io
 import os
 import struct
@@ -7,9 +8,18 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from PIL import Image
-
 HERE = Path(__file__).resolve().parent
+
+
+def read_mmc_version() -> str:
+    version_file = HERE.parents[1] / "utilities" / "version.py"
+    tree = ast.parse(version_file.read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name) and target.id == "__version__":
+                    return str(ast.literal_eval(node.value))
+    raise ValueError(f"__version__ not found in {version_file}")
 
 
 def record(kind, number, data, flags=0x1030):
@@ -20,6 +30,7 @@ def record(kind, number, data, flags=0x1030):
 
 
 def resources(icons):
+    from PIL import Image
     # Empty record identifies the Win32 .res format. Use original MMC artwork at
     # each authored size. Windows 10/11 accepts PNG-compressed RT_ICON images.
     data = bytearray(record(0, 0, b"", 0))
@@ -44,11 +55,14 @@ def build(zig, icons, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as work:
         root = Path(work)
+        mmc_version = read_mmc_version().replace("\\", "\\\\").replace('"', '\\"')
+        (root / "version_gen.h").write_text(f'#define MMC_VERSION "{mmc_version}"\n', encoding="utf-8")
         (root / "MMC.res").write_bytes(resources(icons))
         binary = root / "MMC.exe"
         subprocess.run(
             [zig, "cc", "-target", "x86_64-windows-gnu", "-Os", "-s", "-Wl,--subsystem,windows",
-             "-Wall", "-Wextra", "-Werror", str(HERE / "main.c"), str(root / "MMC.res"),
+             "-Wall", "-Wextra", "-Werror", "-DHAVE_VERSION_GEN_H", "-I", str(root),
+             str(HERE / "main.c"), str(root / "MMC.res"),
              "-luser32", "-o", str(binary)], check=True,
         )
         binary.replace(output)

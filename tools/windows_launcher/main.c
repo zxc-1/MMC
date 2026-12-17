@@ -6,9 +6,36 @@
 #include <strsafe.h>
 #include <wchar.h>
 
+#ifdef HAVE_VERSION_GEN_H
+#include "version_gen.h"
+#endif
+#ifndef MMC_VERSION
+#define MMC_VERSION "0.9.7-dev"
+#endif
+
 #define CAP 32768
 static wchar_t app[CAP], python[CAP], command[CAP], local[CAP], log_path[CAP];
 static HANDLE log_file = INVALID_HANDLE_VALUE;
+
+static BOOL has_flag(const char *args, const char *flag) {
+    if (!args)
+        return FALSE;
+    int n = lstrlenA(flag);
+    const char *p = args;
+    while (*p) {
+        while (*p == ' ' || *p == '\t')
+            p++;
+        if (!*p)
+            break;
+        const char *start = p;
+        while (*p && *p != ' ' && *p != '\t')
+            p++;
+        if ((int)(p - start) == n &&
+            CompareStringA(LOCALE_INVARIANT, 0, start, n, flag, n) == CSTR_EQUAL)
+            return TRUE;
+    }
+    return FALSE;
+}
 
 static int failure(const wchar_t *reason, DWORD code) {
     static wchar_t message[CAP + 512];
@@ -28,7 +55,7 @@ static int failure(const wchar_t *reason, DWORD code) {
     return 1;
 }
 
-static BOOL configure(void) {
+static BOOL configure(BOOL self_test) {
     static wchar_t old_path[CAP], path[CAP], plugins[CAP], platforms[CAP], mpl[CAP];
     DWORD size = GetModuleFileNameW(NULL, app, CAP);
     if (!size || size >= CAP)
@@ -45,7 +72,8 @@ static BOOL configure(void) {
     if (FAILED(StringCchCatW(app, CAP, L"\\app")) ||
         FAILED(StringCchPrintfW(python, CAP, L"%ls\\runtime\\python.exe", app)) ||
         FAILED(StringCchPrintfW(command, CAP,
-            L"\"%ls\" -u -X utf8 -X faulthandler -B mmc.py", python)) ||
+            L"\"%ls\" -u -X utf8 -X faulthandler -B mmc.py%ls",
+            python, self_test ? L" --self-test" : L"")) ||
         FAILED(StringCchPrintfW(plugins, CAP, L"%ls\\runtime\\PyQt5\\Qt5\\plugins", app)) ||
         FAILED(StringCchPrintfW(platforms, CAP, L"%ls\\platforms", plugins)) ||
         FAILED(StringCchPrintfW(path, CAP, L"%ls\\runtime;%ls\\runtime\\PyQt5\\Qt5\\bin%ls%ls",
@@ -55,7 +83,7 @@ static BOOL configure(void) {
         return FALSE;
     }
     return SetEnvironmentVariableW(L"PATH", path) &&
-           SetEnvironmentVariableW(L"QT_QPA_PLATFORM", L"windows") &&
+           SetEnvironmentVariableW(L"QT_QPA_PLATFORM", self_test ? L"offscreen" : L"windows") &&
            SetEnvironmentVariableW(L"QT_PLUGIN_PATH", plugins) &&
            SetEnvironmentVariableW(L"QT_QPA_PLATFORM_PLUGIN_PATH", platforms) &&
            SetEnvironmentVariableW(L"QT_API", L"PyQt5") &&
@@ -94,20 +122,21 @@ static BOOL open_log(SECURITY_ATTRIBUTES *inherit) {
         return FALSE;
     SYSTEMTIME current;
     GetLocalTime(&current);
-    char stamp[96];
-    StringCchPrintfA(stamp, ARRAYSIZE(stamp), "\r\n[%04u-%02u-%02u %02u:%02u:%02u] MMCS 0.9.9-rc3\r\n",
+    char stamp[128];
+    StringCchPrintfA(stamp, ARRAYSIZE(stamp), "\r\n[%04u-%02u-%02u %02u:%02u:%02u] MMCS %s\r\n",
                      current.wYear, current.wMonth, current.wDay,
-                     current.wHour, current.wMinute, current.wSecond);
+                     current.wHour, current.wMinute, current.wSecond, MMC_VERSION);
     DWORD written;
     return WriteFile(log_file, stamp, (DWORD)lstrlenA(stamp), &written, NULL);
 }
 
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR arguments, int show) {
-    (void)instance; (void)previous; (void)arguments; (void)show;
+    (void)instance; (void)previous; (void)show;
+    BOOL self_test = has_flag(arguments, "--self-test");
     SECURITY_ATTRIBUTES inherit = {sizeof(SECURITY_ATTRIBUTES), NULL, TRUE};
     if (!open_log(&inherit))
         return failure(L"MMC 无法创建启动日志，请检查本地用户目录权限。", GetLastError());
-    if (!configure())
+    if (!configure(self_test))
         return failure(L"MMC 无法设置运行目录。", GetLastError());
 
     STARTUPINFOW start = {0};
@@ -134,6 +163,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR arguments, int 
         return failure(L"无法读取 MMC 运行状态，请确认主窗口是否仍在运行。", error);
     }
     CloseHandle(child.hProcess);
+    /* Exit code 2 means QLockFile already warned about an active instance. */
+    if (status == 2) {
+        CloseHandle(log_file);
+        return 2;
+    }
+    if (self_test) {
+        CloseHandle(log_file);
+        return (int)status;
+    }
     if (status != 0)
         return failure(L"MMC 异常退出，请保留启动日志。", status);
     CloseHandle(log_file);

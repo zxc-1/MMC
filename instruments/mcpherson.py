@@ -207,19 +207,30 @@ class McPherson:
         'Motorized slit': None, # 250 micrometer ???
     }
 
+    @staticmethod
     def get_steps_per_nm(steps_per_rev: float, model: str, grating_density: float = 0):
+        import math
+        if not math.isfinite(steps_per_rev) or steps_per_rev <= 0:
+            raise ValueError(f"Invalid steps_per_rev: {steps_per_rev}")
+        if model not in McPherson.MONO_GEO_CONST:
+            raise RuntimeError(f"Model {model} is not supported.")
         GEO = McPherson.MONO_GEO_CONST[model]
 
         if GEO is None:
             if model == '272':
-                try:
-                    DIR = McPherson.MONO_DIRECT_NM_REV[model][grating_density]
-                except Exception as e:
-                    raise RuntimeError('Model', model, 'is not supported or is not supported with a grating density of', grating_density, 'grooves per millimeter.')
+                DIR = McPherson.MONO_DIRECT_NM_REV[model].get(grating_density)
+                if DIR is None:
+                    raise RuntimeError(
+                        f"Model {model} is not supported or is not supported with a grating density of {grating_density} grooves per millimeter."
+                    )
             else:
-                DIR = McPherson.MONO_DIRECT_NM_REV[model]
+                DIR = McPherson.MONO_DIRECT_NM_REV.get(model)
             if DIR is None:
-                raise RuntimeError('Model', model, 'is not supported or is not supported with a grating density of', grating_density, 'grooves per millimeter.')
+                raise RuntimeError(
+                    f"Model {model} is not supported or is not supported with a grating density of {grating_density} grooves per millimeter."
+                )
             return steps_per_rev / DIR
 
+        if not math.isfinite(grating_density) or grating_density <= 0:
+            raise ValueError(f"Invalid grating_density: {grating_density}")
         return (steps_per_rev * grating_density) / GEO

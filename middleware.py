@@ -43,17 +43,8 @@ elif __file__:
     appDir = os.path.dirname(__file__)
 
 # More Standard Imports
-# import configparser as confp
-from email.charset import QP
-from time import sleep
-# from io import TextIOWrapper
-# import math as m
-# import numpy as np
-# import datetime as dt
-from utilities import safe_serial
 import threading
 from decimal import Decimal, ROUND_HALF_UP
-
 import math
 # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
 # from matplotlib.figure import Figure
@@ -72,62 +63,6 @@ from utilities import ports_finder
 # 0 - Picoammeter, Keithley
 
 # TODO: Need to implement external triggers when certain actions occur. Should also consider adding a trigger-only faux 'device.'
-
-class DevFinder:
-    def __init__(self):
-        self.done = False
-        self._master_dev_list = []
-
-        self.device_tid = threading.Thread(target=self.device_t)
-        self.device_tid.start()
-
-    def __del__(self):
-        self.done = True
-        self.device_tid.join()
-
-    def device_t(self):
-        while not self.done:
-            port_list = ports_finder.find_serial_ports()
-            dev_name_list = port_list
-
-            for i, port in enumerate(port_list):
-                dev_name_list[i] = port_list[i] + ' ' + self.discern_comport(port_list[i])
-
-            apt_list = ports_finder.find_apt_ports()
-
-            self._master_dev_list = dev_name_list + apt_list
-
-            sleep(2)
-
-    def get_dev_list(self):
-        return self._master_dev_list
-
-    def discern_comport(self, comport: str):
-        s = safe_serial.SafeSerial(comport, 9600, timeout=1)
-        sleep(0.5)
-
-        # For each serial port, since they're likely KEYSPAN devices, we will need to figure out what device is on the other end. 
-
-        # Check if a 789A-4 or 792 is on this comport.
-        s.write(b' ')
-        sleep(0.5)
-
-        raw = s.read(128)
-
-        if raw == b' v2.55\r\n#\r\n' or raw == b' #\r\n':
-            s.close()
-            return '(MP 789A-4 or MP 792)'
-        else:
-            # Check if a Keithley 6485 is on this comport.
-            s.write(b'*IDN?')
-            sleep(0.5)
-            raw = s.read(128)
-            if b'KEITHLEY INSTRUMENTS INC.,MODEL 6485' in raw:
-                s.close()
-                return '(KI 6485)'
-        
-        s.close()
-        return '(Unknown)'
 
 def find_all_ports(virtualize):
     return ports_finder.find_all_ports(virtualize, include_apt=not virtualize)

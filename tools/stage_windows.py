@@ -101,6 +101,7 @@ def stage(base, wheels, destination, *, launcher=None):
     """Only copy the runtime, launcher and current source, never a user's settings."""
     if destination.exists():
         raise FileExistsError(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as folder:
         bundle = Path(folder) / 'MMCS'
         app = bundle / 'app'
@@ -111,7 +112,7 @@ def stage(base, wheels, destination, *, launcher=None):
         shutil.copy2(binary, bundle / 'MMCS.exe')
         for name in ('runtime', 'licenses', 'launcher'):
             source = ROOT / 'tools/windows_launcher' if name == 'launcher' and launcher else base / 'app' / name
-            shutil.copytree(source, app / name)
+            shutil.copytree(source, app / name, ignore=shutil.ignore_patterns('__pycache__', '.DS_Store'))
         for name in ('runtime-packages.json', 'runtime.sha256', 'verify_runtime.py'):
             shutil.copy2(base / 'app' / name, app / name)
         previous = add_bridge(app, wheels)

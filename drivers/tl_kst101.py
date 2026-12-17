@@ -22,7 +22,7 @@
 #
 #
 
-from threading import Lock
+from threading import RLock
 from time import sleep
 
 from .stagedevice import StageDevice
@@ -39,7 +39,7 @@ def _kinesis():
 
 class ThorlabsKST101(StageDevice):
     OPEN_DEVICES = set()
-    LOCK = Lock()
+    LOCK = RLock()
 
     @staticmethod
     def _list_devices_unlocked():
@@ -122,6 +122,8 @@ class ThorlabsKST101(StageDevice):
         return dev
 
     def close(self):
+        if self._dev is None and self.serial not in self.OPEN_DEVICES:
+            return
         with self.LOCK:
             self._disconnect()
 
