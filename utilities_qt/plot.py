@@ -57,8 +57,13 @@ class EmptyPlotLabel(QLabel):
         w, h = self.width(), self.height()
         cy = h // 2
         compact = h < 170
-        title = self.text()
-        subtitle = "" if compact else _EMPTY_HINTS.get(title, "")
+        raw_text = self.text()
+        if "\n" in raw_text:
+            title, custom_sub = raw_text.split("\n", 1)
+            subtitle = "" if compact else custom_sub
+        else:
+            title = raw_text
+            subtitle = "" if compact else _EMPTY_HINTS.get(title, "")
 
         # Centered subtle optical waveform emblem
         badge_size = 44 if compact else 52
@@ -127,11 +132,13 @@ class NavigationToolbar(NavigationToolbar2QT):
         self.more_button.setPopupMode(QToolButton.InstantPopup)
         self.more_button.setStyleSheet("QToolButton::menu-indicator {image:none;}")
         menu = QMenu(self.more_button)
+        self.more_actions = {}
         for key in ("Back", "Forward", "Subplots", "Customize"):
             if key in actions:
                 action = actions[key]
                 action.setText(action.toolTip())
                 menu.addAction(action)
+                self.more_actions[key] = action
         self.more_button.setMenu(menu)
         self.more = self.addWidget(self.more_button)
 
@@ -239,6 +246,9 @@ class MplCanvas(FigureCanvasQTAgg):
                 action.setIcon(glyph(icons[action.text()], p["icon"]))
         if hasattr(self.toolbar, "more_button"):
             self.toolbar.more_button.setIcon(glyph("expand", p["icon"]))
+        for key, action in getattr(self.toolbar, "more_actions", {}).items():
+            if key in icons:
+                action.setIcon(glyph(icons[key], p["icon"]))
         if self._empty is not None:
             self._empty.update()
         self.draw_idle()
@@ -432,6 +442,8 @@ class MeasurementPlot:
             self.tables[index].updatePlots(index-1)
 
     def draw_table(self, detector, data, result):
+        if not result and (detector < 0 or detector >= len(self.units) or detector + 1 >= len(self.tables)):
+            return
         if not self.state.can_plot(0 if result else detector+1):
             return
         if result:

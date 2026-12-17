@@ -70,7 +70,8 @@ def _segments(axis, current, value):
         require(_steps(axis,axis["minimum"]) <= pos <= _steps(axis,axis["maximum"]),
                 "回程补偿越界")
         delta = pos-current
-        require(abs(delta) <= axis["max_move"]*axis["steps"] and abs(delta)<2**31,
+        max_steps = Decimal(str(axis["max_move"])) * Decimal(str(axis["steps"]))
+        require(abs(delta) <= max_steps and abs(delta)<2**31,
                 "移动距离超过单次允许行程")
         if delta:
             yield pos, delta
@@ -111,13 +112,15 @@ def apply_shift(targets, correction):
 def _path(p,row,prev,correction=0):
     targets = apply_shift(_targets(p,row),correction)
     wave = p["axes"]["wave"]
-    require(row["step"]*wave["steps"] >= 1,"波长步长小于一个电机步")
+    step_steps = Decimal(str(row["step"])) * Decimal(str(wave["steps"]))
+    max_steps = Decimal(str(wave["max_move"])) * Decimal(str(wave["steps"]))
+    require(step_steps >= 1,"波长步长小于一个电机步")
     yield from motion_path(p, prev, targets)
     last=prev["wave"]
     for nm in grid(row)[1:]:
         target=_steps(wave,shifted(nm,correction))
         require(target>last,"主轴步进分辨率不足，存在重复位置")
-        require(target-last <= wave["max_move"]*wave["steps"] and target-last < 2**31,
+        require(target-last <= max_steps and target-last < 2**31,
                 "波长步长超过允许行程")
         last=target
 
@@ -144,7 +147,7 @@ def validated_steps(profile, bench=None):
         raise ValueError("机台配置缺失或格式错误 · "+str(exc)) from exc
 
 
-def validate_profile(profile,recipe,plan,bench=None):
+def validate_profile(profile,recipe,plan,bench=None,*,indices=None):
     """Verify the operator's profile, immutable plan, turnaround and scan limits offline."""
     try:
         require_verified_record(recipe)
@@ -152,7 +155,11 @@ def validate_profile(profile,recipe,plan,bench=None):
         require(2 <= recipe["instrument_avg"] <= 20,"KI 6485 的平均次数须为 2 至 20")
         require(compile_plan(recipe)==plan, "实际计划与配方不一致")
         correction = getattr(bench,"wave_shift",0)
-        for row in plan:
+        if indices is None:
+            rows = plan
+        else:
+            rows = [plan[i] for i in indices]
+        for row in rows:
             list(_path(profile,row,prev,correction))
             prev["wave"] = _steps(profile["axes"]["wave"],shifted(row["stop"],correction))
     except (KeyError, IndexError, AttributeError, TypeError, OverflowError) as exc:

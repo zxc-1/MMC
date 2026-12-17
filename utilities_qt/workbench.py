@@ -327,9 +327,9 @@ class Workspace(QObject):
             selector.show()
         setup.addLayout(bar(None, push("完成", self.axis_config.accept, "primary")))
         self.axis_action = menu.addAction("轴映射", self.axis_config.exec)
-        menu.addAction("全部回零", toolbar.home)
+        self.home_all_action = menu.addAction("全部回零", toolbar.home)
         self.spectral_action = menu.addAction("光谱运算", toolbar.spectral)
-        menu.addAction("清空显示", toolbar.clear)
+        self.clear_action = menu.addAction("清空显示", toolbar.clear)
 
         self.theme_toggle = RailButton("切换暗室光学模式 / 瑞士浅色模式", "暗室", "moon")
         self.theme_toggle.setCheckable(False)
@@ -443,6 +443,10 @@ class Workspace(QObject):
             action_icon(home, "home", p["icon"])
             if hasattr(spin, "_unit"):
                 spin._unit.setStyleSheet(f"color:{p['text3']}; font-size:13px; padding:0;")
+        for group in self.manual.ranges:
+            for spin in group:
+                if hasattr(spin, "_unit"):
+                    spin._unit.setStyleSheet(f"color:{p['text3']}; font-size:13px; padding:0;")
         for button, icon in zip(self.record_panel.tools, ("calc", "save", "trash")):
             action_icon(button, icon, p["danger"] if icon == "trash" else p["icon"])
         if hasattr(self, "display") and hasattr(self.display, "canvas"):
@@ -684,7 +688,6 @@ class Workspace(QObject):
         self.recipe_stack.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Ignored)
         r.layout().addWidget(self.recipe_stack)
         page, v=frame("setup",gap=20)
-        self.recipe_stack.addWidget(page)
         v.addLayout(bar(label("新建测量","heading"),None,label("待开始","number")))
         grid_fields(v,[("样品编号",r.sample),("样品尺寸",r.sizebox),("批次编号",r.batch),("操作员",r.operator)], row_height=50)
         v.addSpacing(5)
@@ -707,7 +710,6 @@ class Workspace(QObject):
         v.addLayout(bar(self.ports_icon, r.desc))
         v.addStretch()
         live,b=frame("live",gap=18)
-        self.recipe_stack.addWidget(live)
         self.state = label("","positive")
         self.state_dot = dot(p["ok"])
         sample_block = QVBoxLayout()
@@ -947,9 +949,11 @@ class Workspace(QObject):
 
     def filter_steps(self):
         t=self.r.steps
+        wanted = self.state_filter.currentText()
         for n in range(t.rowCount()):
-            t.setRowHidden(n, bool(self.state_filter.currentIndex() and
-                                  t.item(n,7).text()!=self.state_filter.currentText()))
+            cell = t.item(n, 7).text() if t.item(n, 7) else ""
+            match = cell == wanted or cell.endswith("· " + wanted)
+            t.setRowHidden(n, bool(self.state_filter.currentIndex() and not match))
 
     def filter_plan(self):
         t=self.r.plan
@@ -963,11 +967,15 @@ class Workspace(QObject):
         values=["—"]*4
         if idx is not None:
             recipe=r.lib.items[idx]["recipe"]
-            items=plan(recipe)
-            values=["、".join(f"{ang:g}°" for ang in recipe["angles"]),
-                    "、".join(dict.fromkeys(item["pol"] for item in items)),
-                    f"{min(i['start'] for i in items):g} – {max(i['stop'] for i in items):g} nm",
-                    f"{max(i['repeat'] for i in items)} 轮"]
+            try:
+                items=plan(recipe)
+            except ValueError:
+                items=[]
+            if items:
+                values=["、".join(f"{ang:g}°" for ang in recipe["angles"]),
+                        "、".join(dict.fromkeys(item["pol"] for item in items)),
+                        f"{min(i['start'] for i in items):g} – {max(i['stop'] for i in items):g} nm",
+                        f"{max(i['repeat'] for i in items)} 轮"]
         for field,val in zip(self.details,values):
             field.setText(val)
         for cb,name,col in ((self.pol,"全部偏振",2),(self.band,"全部波段",3)):
@@ -1094,7 +1102,9 @@ class Workspace(QObject):
             self.scan_tab.setFixedWidth(72 + badge_width)
             n=s.run['cursor']
             if r.steps.item(n,6):
-                r.steps.item(n,6).setText(f"{s.row['count'] if s.run['selected'][n] else active} / {s.row['count']}")
+                retesting = n == s.run.get("retest_index")
+                shown = active if retesting or not s.run['selected'][n] else s.row['count']
+                r.steps.item(n,6).setText(f"{shown} / {s.row['count']}")
             self.display.title.setText("实时光谱")
             t = s.row
             if s.state in ("review","archived") and r.steps.currentRow()>=0:
@@ -1210,7 +1220,9 @@ class Workspace(QObject):
         self.manual_ready.setVisible("就绪" in self.manual.status.text() and not busy)
         self._sync_ready()
         self.axis_action.setEnabled(not busy and r.session is None and not self.r.view.refresh_positions)
+        self.home_all_action.setEnabled(not busy and r.session is None and not self.r.view.refresh_positions)
         self.spectral_action.setEnabled(not busy and r.session is None and not self.display.run_mode)
+        self.clear_action.setEnabled(not busy and r.session is None and not self.display.run_mode)
         self.manual.autosave.setEnabled(not busy and r.session is None)
         self.manual.directory.setEnabled(not busy and r.session is None)
         self.sync_navigation(busy)

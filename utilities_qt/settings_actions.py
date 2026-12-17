@@ -58,7 +58,7 @@ def show_window_spectral_ops(host, exeDir):
 
 
 def update_detection_delay(host):
-    log.info("Detection delay changed to: %s ms" %
+    log.info("Detection delay changed to: %s s" %
              (host.machine_conf_win.detection_delay.value()))
     host.detection_delay = host.machine_conf_win.detection_delay.value()
     for det in host.detectors:
@@ -66,7 +66,7 @@ def update_detection_delay(host):
             det.detect_delay = host.detection_delay
 
 def update_scan_start_delay(host):
-    log.info("Scan start delay changed to: %s ms" %
+    log.info("Scan start delay changed to: %s s" %
              (host.machine_conf_win.scan_start_delay.value()))
     host.scan_start_delay = host.machine_conf_win.scan_start_delay.value()
 
@@ -97,7 +97,7 @@ def apply_machine_conf(host):  # 'Calculate Steps per Nanometer' button.
 
     host.update_offsets()
 
-    host.calculate_and_apply_steps_per_nm()
+    calculate_and_apply_steps_per_nm(host, force_recalculate=True)
 
 def update_override_button(host):
     host.machine_conf_win.enact_override.setEnabled(
@@ -119,11 +119,15 @@ def override_steps_per_nm(host):
         host.md_sp = value
 
 
-def calculate_and_apply_steps_per_nm(host):
+def calculate_and_apply_steps_per_nm(host, *, force_recalculate=False):
     if host.motion_controllers.main_drive_axis is None:
         return
     try:
-        _set_steps(host, steps_per_nm(host.model_index, host.grating_density, host.md_sp))
+        saved = 0 if force_recalculate else host.md_sp
+        value = steps_per_nm(host.model_index, host.grating_density, saved)
+        _set_steps(host, value)
+        if force_recalculate:
+            host.md_sp = value
     except Exception as exc:
         log.error(exc)
         host.QMessageBoxCritical("Failed to Update Values", str(exc) + " Please check the model and grating density.")

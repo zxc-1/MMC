@@ -29,8 +29,8 @@ def reference(signal, baseline, op):
 def read_scan(path,index):
     record=load(path)
     scan=record['scans'][index]
-    csv_path=path.parent/scan['path']
-    require(csv_path.parent==path.parent and digest(csv_path)==scan['sha256'],"手动扫描文件校验失败")
+    csv_path=(path.parent/scan['path']).resolve()
+    require(csv_path.parent==path.parent.resolve() and digest(csv_path)==scan['sha256'],"手动扫描文件校验失败")
     points = []
     with csv_path.open(encoding='utf-8') as f:
         for row in csv.reader(line for line in f if not line.startswith('#')):
@@ -112,6 +112,8 @@ class ScanLog:
             require(read_scan(self.path,-1)[1]==self.points,"复读不一致")
             if event.get('directory'):
                 target=Path(event['directory'])/self.dest.name
+                if target.exists():
+                    target = target.with_name(f"{self.dest.stem}_{uuid4().hex[:6]}{self.dest.suffix}")
                 publish_csv(target,self.header,self.points)
                 scan['copy']=str(target)
             if self.output is not None:
@@ -132,7 +134,15 @@ class ScanLog:
     def __exit__(self,kind,error,tb):
         incomplete=self.file is not None
         if self.file:
-            self.file.close()
+            try:
+                self.file.close()
+            except OSError:
+                pass
+            self.file = None
         self.record.update(ended=now(),state='interrupted' if error or incomplete else 'saved',
                            message=str(error or ("未完成" if incomplete else "")))
-        save(self.path,self.record)
+        try:
+            save(self.path,self.record)
+        except OSError:
+            if error is None:
+                raise

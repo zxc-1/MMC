@@ -51,10 +51,19 @@ def export_session(session,comparison=None):
         report=dict(at=now(),path=path.relative_to(s.folder).as_posix(),
                     ids=[a['id'] for a in s.run['selected']],sha256=digest(path))
     except Exception as exc:
-        s.set_state(s.state,'报告待生成 · '+str(exc))
+        try:
+            s.set_state(s.state,'报告待生成 · '+str(exc))
+        except OSError:
+            pass
         raise
+    events_before = len(s.run['events'])
     s.run['reports'].append(report)
-    s.set_state(s.state,'生成报告 '+path.name)
+    try:
+        s.set_state(s.state,'生成报告 '+path.name)
+    except Exception:
+        s.run['reports'].pop()
+        del s.run['events'][events_before:]
+        raise
     return path
 
 
@@ -124,31 +133,50 @@ MODE=['模拟采集','现场仪器']
 SOURCES={'sim':MODE[0],'serial':MODE[1],'file':'历史文件'}
 
 
+_HISTORY_CACHE = {}
+
+
+def _load_history_entry(p: Path):
+    st = p.stat()
+    sig = (st.st_mtime_ns, st.st_size)
+    cached = _HISTORY_CACHE.get(p)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
+    r = load(p)
+    batch = str(r.get("batch", ""))
+    stamp = r['started'][:19].replace('T', ' ')
+    if p.name == 'import.json':
+        row = [stamp, r['sample'], '导入测量', '模拟导入' if r['mode'] == 'SIM' else '旧文件',
+               '只读', str(r['count']), r['id']]
+    elif p.name == 'manual.json':
+        source = MODE[r['mode'] == 'LIVE']
+        status = {'saved': '已保存', 'running': '异常中断', 'interrupted': '未完成'}[r['state']]
+        row = [stamp, '调机', '手动采集', source, status, str(len(r['scans'])), r['id']]
+    else:
+        source = SOURCES[r.get('source', 'sim' if r['mode'] == 'SIM' else 'file')]
+        row = [stamp, r['sample'], r['recipe']['name'] + ' v' + str(r['recipe']['version']),
+               source + (' 试测' if r['trial'] else ''), STATE[r['state']],
+               f"{sum(bool(a) for a in r['selected'])} / {len(r['plan'])}", r['id']]
+    entry = (tuple(row), batch)
+    if len(_HISTORY_CACHE) > 2048:
+        _HISTORY_CACHE.clear()
+    _HISTORY_CACHE[p] = (sig, entry)
+    return entry
+
+
 def history_entries(root, query=""):
-    """Read each summary once, retaining invalid rows for diagnosis."""
+    """Read each summary once (cached by mtime+size), retaining invalid rows for diagnosis."""
     key = query.strip().casefold()
-    paths=list(root.glob('*/run.json'))+list(root.glob('*/manual.json'))
+    paths = list(root.glob('*/run.json')) + list(root.glob('*/manual.json'))
     paths.extend(root.glob('*/import.json'))
-    for p in sorted(paths,reverse=True):
+    for p in sorted(paths, reverse=True):
         try:
-            r=load(p)
-            batch = str(r.get("batch", ""))
-            stamp=r['started'][:19].replace('T',' ')
-            if p.name=='import.json':
-                row=[stamp,r['sample'],'导入测量','模拟导入' if r['mode']=='SIM' else '旧文件',
-                     '只读',str(r['count']),r['id']]
-            elif p.name=='manual.json':
-                source=MODE[r['mode']=='LIVE']
-                status={'saved':'已保存','running':'异常中断','interrupted':'未完成'}[r['state']]
-                row=[stamp,'调机', '手动采集',source,status,str(len(r['scans'])),r['id']]
-            else:
-                source=SOURCES[r.get('source', 'sim' if r['mode']=='SIM' else 'file')]
-                row=[stamp,r['sample'],r['recipe']['name']+' v'+str(r['recipe']['version']),
-                     source+(' 试测' if r['trial'] else ''),STATE[r['state']],
-                     f"{sum(bool(a) for a in r['selected'])} / {len(r['plan'])}",r['id']]
-            if key not in (" ".join(row)+" "+batch).casefold():
+            row_tuple, batch = _load_history_entry(p)
+            row = list(row_tuple)
+            if key not in (" ".join(row) + " " + batch).casefold():
                 continue
-        except (KeyError,TypeError,ValueError,OSError) as e:
+        except (KeyError, TypeError, ValueError, OSError) as e:
+            _HISTORY_CACHE.pop(p, None)
             batch = ""
             row = ["异常", str(e), "", "", "损坏", "", p.parent.name]
             if key not in " ".join(row).casefold():

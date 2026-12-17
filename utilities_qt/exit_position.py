@@ -90,6 +90,11 @@ class ExitPosition(QDialog):
             self.host.runtime.release_run()
             self.jobs.park()
         except Exception as exc:
+            if self.had_run:
+                try:
+                    self.host.recipe.reset()
+                except Exception:
+                    pass
             self.host.QMessageBoxCritical("无法回位", str(exc))
             self.reject()
             return

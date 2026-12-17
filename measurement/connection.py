@@ -54,8 +54,8 @@ class DeviceConnection:
                 self._open_drivers(status, progress)
             else:
                 status("正在检查已核验机台的三个端口…")
-                self.station.open_claimed(self.profile, verify=verify)
                 self._resources.append(self.station.disconnect)
+                self.station.open_claimed(self.profile, verify=verify)
                 bench = self.station.bench
                 self.detectors.append(bench.detector)
                 self.axes.extend(AxisDisplay(bench, key) for key in ("wave", "sample", "detector"))

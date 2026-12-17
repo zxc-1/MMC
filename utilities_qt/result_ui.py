@@ -27,8 +27,7 @@ class PlotReview(QDialog):
         self.plot: MplCanvas = self.display.canvas
         self._apply_theme = lambda: self.setStyleSheet(font_rule() + theme.qss_dialog())
         self._apply_theme()
-        theme.subscribe(self._apply_theme)
-        self.destroyed.connect(lambda: theme.unsubscribe(self._apply_theme))
+        theme.bind(self, self._apply_theme)
 
     def exec(self):
         panel = self.display
@@ -37,6 +36,8 @@ class PlotReview(QDialog):
             self.redraw()
             return super().exec()
         finally:
+            from utilities_qt import theme
+            theme.unsubscribe(self._apply_theme)
             panel.release("dialog")
             self.deleteLater()
 

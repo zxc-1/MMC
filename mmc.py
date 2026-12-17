@@ -43,7 +43,7 @@ from utilities_qt import panels, settings_actions
 from utilities_qt import axis_actions, connect_devices, device_manager, machine_settings
 from utilities_qt import update_position_displays
 import webbrowser
-from utilities.config import load_config_devman, save_config_devman, load_config, reset_config
+from utilities.config import load_config_devman, save_config_devman, load_config, reset_config, resolve_settings_dir
 from utilities_qt.plot import MplCanvas
 from utilities_qt.scan_events import ScanEvents, _in_run
 import weakref
@@ -78,13 +78,20 @@ if not QApplication.instance():
 digital_7_italic_22 = None
 digital_7_16 = None
 
+def _has_enabler(filename: str) -> bool:
+    return any(
+        os.path.isfile(candidate)
+        for candidate in (filename, os.path.join(appDir, filename), os.path.join(exeDir, filename))
+    )
+
+
 # Determines which enabler files exist - these will enable certain experimental or advanced sections of the program.
-SHOW_FILTER_WHEEL = os.path.isfile('enable.exp')
+SHOW_FILTER_WHEEL = _has_enabler('enable.exp')
 # SHOW_SAMPLE_MOVEMENT = os.path.isfile('enable.adv')
 SHOW_SAMPLE_MOVEMENT = True
 # SHOW_DETECTOR_ROTATION = os.path.isfile('enable.adv')
 SHOW_DETECTOR_ROTATION = True
-ALLOW_DUMMY_MODE = os.path.isfile('enable.dev')
+ALLOW_DUMMY_MODE = _has_enabler('enable.dev')
 
 # Classes.
 
@@ -132,7 +139,10 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.heartbeat = self.runtime.heartbeat
         self.recipe = None
         self.station_controls = None
-        self.settings_dir = appDir
+        self.settings_dir = resolve_settings_dir(
+            appDir,
+            QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppConfigLocation),
+        )
         self.global_scan_id = 0
         self.scan_start_delay = 0.0
         self.detection_delay = 0.0
@@ -184,7 +194,7 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.movement_sensitive_buttons_disabled = False
 
         self.movement_mults_load_success = False
-        self.load_config(appDir, False)
+        self.load_config(self.settings_dir, False)
 
         self.manual_position = 0  # 0 nm
         self.startpos = 0
@@ -232,6 +242,8 @@ class MMC_Main(QMainWindow, ScanEvents):
         if not self.main_gui_booted and not self.connecting_devices:
             if self.device_timer is not None:
                 self.device_timer.stop()
+            if self.connect_devices_thread.isRunning():
+                self.connect_devices_thread.wait(5000)
             self.application.quit()
 
     def closeEvent(self, event):
@@ -254,7 +266,11 @@ class MMC_Main(QMainWindow, ScanEvents):
         event.ignore()
         if answer == 0:
             log.info('Exiting program and saving current configuration.')
-            self.save_config(appDir + '/config.ini')
+            try:
+                self.save_config(os.path.join(self.settings_dir, 'config.ini'))
+            except Exception as exc:
+                log.error('Failed to save configuration on exit:', exc)
+                self.QMessageBoxWarning("保存配置失败", f"未能写入配置文件，将继续断开设备并退出：\n{exc}")
             event.accept()
         elif answer == 1:
             log.info('Exiting program without saving current configuration.')
@@ -262,16 +278,28 @@ class MMC_Main(QMainWindow, ScanEvents):
         else:
             log.info('Canceling program exit.')
         if event.isAccepted():
+            pos_running = self.update_position_displays_thread.isRunning()
             try:
                 self.runtime.release_run()
-                self.update_position_displays_thread.quit()
-                self.update_position_displays_thread.wait()
+                if pos_running:
+                    self.update_position_displays_thread.quit()
+                    self.update_position_displays_thread.wait()
                 self.connect_devices_thread.disconnect()
             except Exception as exc:
+                if pos_running and not self.station_controls:
+                    self.update_position_displays_thread.start()
                 event.ignore()
                 self.QMessageBoxCritical("断开设备失败", str(exc))
             else:
                 self.pulse_timer.stop()
+                if getattr(self, "scan_remaining_timer", None) is not None:
+                    self.scan_remaining_timer.stop()
+                if getattr(self, "recipe", None) is not None:
+                    self.recipe.timer.stop()
+                    if hasattr(self.recipe, "workspace"):
+                        self.recipe.workspace.clock.stop()
+                if getattr(self, "station_controls", None) is not None:
+                    self.station_controls.timer.stop()
 
     def update_num_detectors_ui(self, force=False):
         self.num_detectors = self.dmw.num_detectors.value()
@@ -401,7 +429,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             'Save Configuration', 'Save current configuration? This will override the configuration saved from the previous exit.')
 
         if answer == QMessageBox.Yes:
-            self.save_config(appDir + '/config.ini')
+            self.save_config(os.path.join(self.settings_dir, 'config.ini'))
 
     def save_config(self, path: str):
         from utilities_qt.configuration import save
@@ -425,8 +453,12 @@ class MMC_Main(QMainWindow, ScanEvents):
         return device_manager.restore_layout(self, path)
 
     def load_queue_file(self):
+        queue_dir = next(
+            (d for d in ('./queues', os.path.join(appDir, 'queues'), os.path.join(exeDir, 'queues')) if os.path.isdir(d)),
+            './queues',
+        )
         queueFileName, _ = QFileDialog.getOpenFileName(
-            self, "Open Queue File", directory='./queues', filter='*.txt')
+            self, "Open Queue File", directory=queue_dir, filter='*.txt')
 
         if queueFileName == '':
             log.debug('No file selected.')
@@ -532,11 +564,11 @@ class MMC_Main(QMainWindow, ScanEvents):
 
     def invert_mes_toggled(self, state):
         if not self.scanRunning:
-            if state:
-                self.mes_sign = -1
-            else:
-                self.mes_sign = 1
-            # TODO: Invert the signs of all previously collected data sets.
+            self.mes_sign = -1 if state else 1
+        else:
+            blocked = self.invert_mes.blockSignals(True)
+            self.invert_mes.setChecked(self.mes_sign == -1)
+            self.invert_mes.blockSignals(blocked)
 
     def autosave_data_toggled(self, state):
         if not self.scanRunning:
@@ -546,7 +578,9 @@ class MMC_Main(QMainWindow, ScanEvents):
             log.debug(f'autosave_data_bool set to {self.autosave_data_bool}')
         else:
             log.error('Cannot change autosave data setting while a scan is running.')
-            # self.autosave_data.setChecked(self.autosave_data_bool)
+            blocked = self.autosave_data.blockSignals(True)
+            self.autosave_data.setChecked(self.autosave_data_bool)
+            self.autosave_data.blockSignals(blocked)
 
     def update_plots(self, det_idx: int, data: list, is_result: bool = False):
         self.display.draw_table(det_idx, data, is_result)
@@ -679,17 +713,18 @@ class MMC_Main(QMainWindow, ScanEvents):
     def QMessageBoxYNC(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
         log.info('QMessageBoxYNC:', title, msg)
-        msgbox = QMessageBox()
-        msgbox.setWindowTitle(title)
-        msgbox.setText(msg)
-        save_button = msgbox.addButton(
-            QPushButton('Save'), QMessageBox.YesRole)
-        msgbox.addButton(QPushButton("Don't Save"), QMessageBox.NoRole)
-        msgbox.addButton(QPushButton('Cancel'), QMessageBox.RejectRole)
-        msgbox.setDefaultButton(save_button)
-        self.application.setQuitOnLastWindowClosed(True)
-        retval = msgbox.exec()
-        return retval
+        try:
+            msgbox = QMessageBox()
+            msgbox.setWindowTitle(title)
+            msgbox.setText(msg)
+            save_button = msgbox.addButton(
+                QPushButton('Save'), QMessageBox.YesRole)
+            msgbox.addButton(QPushButton("Don't Save"), QMessageBox.NoRole)
+            msgbox.addButton(QPushButton('Cancel'), QMessageBox.RejectRole)
+            msgbox.setDefaultButton(save_button)
+            return msgbox.exec()
+        finally:
+            self.application.setQuitOnLastWindowClosed(True)
 
     def QMessageBoxQuestion(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
@@ -747,6 +782,8 @@ def main():
         while code == MMC_Main.EXIT_CODE_REBOOT:
             window = MMC_Main(application, recipe_root=root)
             code = application.exec()
+            window.deleteLater()
+            application.processEvents()
             del window
         return code
     finally:

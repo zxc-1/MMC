@@ -29,7 +29,12 @@ import sys
 if sys.platform != "win32":
     raise OSError("Kinesis requires Windows x64")
 
-directory = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Thorlabs" / "Kinesis"
+candidates = [
+    Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Thorlabs" / "Kinesis",
+    Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Thorlabs" / "Kinesis",
+]
+directory = next((d for d in candidates if (d / "Thorlabs.MotionControl.DeviceManagerCLI.dll").is_file()),
+                 candidates[0])
 assemblies = [directory / f"Thorlabs.MotionControl.{name}.dll"
               for name in ("DeviceManagerCLI", "GenericMotorCLI", "KCube.StepperMotorCLI")]
 for library in assemblies:

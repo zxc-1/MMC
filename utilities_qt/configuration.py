@@ -58,6 +58,16 @@ CALIBRATION = (
 )
 
 
+LIMITS = (
+    ("main_drive_axis", "max_pos", "min_pos"),
+    ("filter_wheel_axis", "fw_max_pos", "fw_min_pos"),
+    ("sample_rotation_axis", "smr_max_pos", "smr_min_pos"),
+    ("sample_angle_axis", "sma_max_pos", "sma_min_pos"),
+    ("sample_translation_axis", "smt_max_pos", "smt_min_pos"),
+    ("detector_rotation_axis", "dr_max_pos", "dr_min_pos"),
+)
+
+
 def restore(host, snapshot):
     values = {name: snapshot[field] for name, field in FIELDS.items()}
     host.instrument_offset = snapshot["zeroOffset"]
@@ -67,17 +77,26 @@ def restore(host, snapshot):
     if hasattr(host, "axis_bindings"):
         host.axis_bindings.restore()
         apply_calibration(host)
+        if hasattr(host, "autosave_data") and hasattr(host.autosave_data, "setChecked"):
+            host.autosave_data.setChecked(bool(host.autosave_data_bool))
+        if hasattr(host, "invert_mes") and hasattr(host.invert_mes, "setChecked"):
+            host.invert_mes.setChecked(host.mes_sign == -1)
+        if hasattr(host, "update_movement_limits_gui"):
+            host.update_movement_limits_gui()
 
 
 def apply_calibration(host):
     # Legacy files without a separate simulator value keep their explicit calibration.
     if host.dummy and host.simulation_offset is not None:
         host.zero_ofst = host.simulation_offset
-    for name, offset, steps in CALIBRATION:
+    for (name, offset, steps), (_, max_attr, min_attr) in zip(CALIBRATION, LIMITS):
         axis = getattr(host.motion_controllers, name)
         if axis is not None:
             axis.set_offset(getattr(host, offset))
             axis.set_steps_per_value(getattr(host, steps))
+            upper, lower = getattr(host, max_attr), getattr(host, min_attr)
+            if upper > lower and hasattr(axis, "set_limits"):
+                axis.set_limits(upper, lower)
     devices = [d for d in host.mtn_ctrls if d is not None]
     host.movement_mults_load_success = False
     if len(devices) != len(host.move_mults) or len(devices) != len(host.home_mults):

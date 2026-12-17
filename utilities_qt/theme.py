@@ -148,6 +148,13 @@ def palette():
     return DARK if _dark else LIGHT
 
 
+def bind(widget, callback):
+    """Subscribe a widget-bound callback and auto-unsubscribe when destroyed."""
+    subscribe(callback)
+    widget.destroyed.connect(lambda *_: unsubscribe(callback))
+    return callback
+
+
 def subscribe(callback):
     if callback not in _subscribers:
         _subscribers.append(callback)
@@ -189,7 +196,7 @@ def set_theme(dark, *, persist=False):
     for cb in list(_subscribers):
         try:
             cb()
-        except RuntimeError:
+        except (RuntimeError, ReferenceError):
             unsubscribe(cb)
 
 

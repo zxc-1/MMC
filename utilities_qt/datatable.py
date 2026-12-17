@@ -108,15 +108,21 @@ class DataTableWidget(QTableWidget):
             self.updateTableDisplay(detector, scan_id)
 
     def discard_partial(self, number):
-        """Withdraw only unfinished derived rows if reference calculation fails."""
+        """Withdraw only unfinished rows if scan or reference calculation fails."""
+        detectors = set()
         for row in reversed(range(len(self.store.keys))):
             key = self.store.keys[row]
             if key[0] != number or self.store.ready(key):
                 continue
+            detectors.add(key[1])
             self.removeRow(row)
             self.store.remove(key)
             self._pending.discard(key)
-        self.updatePlots(-1)
+        if detectors:
+            for det_idx in sorted(detectors):
+                self.updatePlots(det_idx)
+        elif self.is_result:
+            self.updatePlots(0)
 
     def markInsertFinished(self, det_idx, global_scan_id):
         key = (global_scan_id, det_idx)

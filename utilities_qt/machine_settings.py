@@ -72,10 +72,16 @@ def setup(host, resource_dir, *, show_filter, show_sample, show_detector):
     host.machine_conf_win.models.addItems(McPherson.MONO_MODELS)
     host.machine_conf_win.enact_override.setEnabled(False)
     host.axis_bindings.attach_config()
+    for spin in (dialog.scan_start_delay, dialog.detection_delay):
+        if not spin.suffix():
+            spin.setSuffix(" s")
     for name, enabled in (("filter_wheel_tab", show_filter), ("sample_tab", show_sample),
                           ("detector_tab", show_detector)):
         if not enabled:
             dialog.tabWidget.removeTab(dialog.tabWidget.indexOf(getattr(dialog, name)))
+    host.machine_conf_win._show_filter = show_filter
+    host.machine_conf_win._show_sample = show_sample
+    host.machine_conf_win._show_detector = show_detector
     host.machine_conf_win.scan_start_delay.valueChanged.connect(
         host.update_scan_start_delay)
     host.machine_conf_win.detection_delay.valueChanged.connect(
@@ -91,6 +97,8 @@ def setup(host, resource_dir, *, show_filter, show_sample, show_detector):
     host.machine_conf_win.enact_override.clicked.connect(
         host.override_steps_per_nm)
     host.machine_conf_win.mcw_accept.clicked.connect(host.accept_mcw)
+    host.machine_conf_win.fw_steps_per_deg.valueChanged.connect(
+        host.update_steps_per)
     host.machine_conf_win.smr_steps_per_deg.valueChanged.connect(
         host.update_steps_per)
     host.machine_conf_win.sma_steps_per_deg.valueChanged.connect(
@@ -157,19 +165,29 @@ def update_calibration(host, *, offsets):
 
 def accept(host):
     limits = []
-    for prefix in ("", "fw_", "smr_", "sma_", "smt_", "dr_"):
+    enabled_tabs = (
+        True,
+        getattr(host.machine_conf_win, "_show_filter", True),
+        getattr(host.machine_conf_win, "_show_sample", True),
+        getattr(host.machine_conf_win, "_show_sample", True),
+        getattr(host.machine_conf_win, "_show_sample", True),
+        getattr(host.machine_conf_win, "_show_detector", True),
+    )
+    for visible, prefix in zip(enabled_tabs, ("", "fw_", "smr_", "sma_", "smt_", "dr_")):
         keys = (prefix + "max_pos", prefix + "min_pos")
         upper, lower = (getattr(host.machine_conf_win, FIELDS[key]).value() for key in keys)
-        if upper <= lower:
+        if visible and upper <= lower:
             host.QMessageBoxWarning("Configuration", "请检查各轴的上限和下限")
             return
-        limits.append((keys, upper, lower))
+        limits.append((visible, keys, upper, lower))
     if not host.machine_conf_win.override_steps_per_nm.isChecked():
         host.calculate_and_apply_steps_per_nm()
     host.axis_bindings.apply()
     host.update_offsets()
     host.update_steps_per()
-    for (name, _, _), (keys, upper, lower) in zip(CALIBRATION, limits):
+    for (name, _, _), (visible, keys, upper, lower) in zip(CALIBRATION, limits):
+        if not visible:
+            continue
         setattr(host, keys[0], upper)
         setattr(host, keys[1], lower)
         axis = getattr(host.motion_controllers, name)

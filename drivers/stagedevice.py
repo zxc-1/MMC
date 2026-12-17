@@ -24,8 +24,10 @@ class StageDevice:
         pass
 
     def __del__(self):
-        self.close()
-        del self
+        try:
+            self.close()
+        except Exception:
+            pass
 
     def __enter__(self):
         return self

@@ -142,6 +142,8 @@ class ScanEvents:
             self.clear_plots_button.setEnabled(not busy)
             if not in_run:
                 self.recipe.set_mode_enabled(not busy)
+            if hasattr(self.recipe, "workspace"):
+                self.recipe.workspace.status()
         if self.station_controls:
             self.station_controls.constrain()
 
@@ -183,13 +185,13 @@ class ScanEvents:
             if not getattr(self, '_scan_timer_connected', False):
                 self.scan_remaining_timer.timeout.connect(self.update_scan_timer_stage2)
                 self._scan_timer_connected = True
-            self.scan_remaining_timer.start(10)
+            self.scan_remaining_timer.start(250)
         except Exception as e:
             log.error(f"Failed to start scan timer: {e}")
 
     def update_scan_timer_stage2(self):
         try:
-            self.scan_time_left -= 0.01
+            self.scan_time_left -= 0.25
 
             MIN_TIME = 10.0
 

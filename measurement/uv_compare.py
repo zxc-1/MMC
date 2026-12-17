@@ -63,7 +63,12 @@ def _number(text, row, col):
 
 def _spectra(run, path):
     text = decode_text(path.read_bytes())
-    header = next((row for row in text.splitlines() if re.match(r'^\s*"?(?:wave\s*length|波长)', row, re.I)), "")
+    header = next(
+        (row for row in text.splitlines()
+         if re.search(r'(?:^|[;,\t])\s*"?(?:wave\s*length|波长)(?:\s*\(?\s*/?\s*nm\s*\)?)?"?(?:$|[;,\t])',
+                      unicodedata.normalize("NFKC", row), re.I)),
+        "",
+    )
     separator = next((c for c in (";", "\t", ",") if c in header), ",")
     reader = csv.reader(io.StringIO(text, newline=""), delimiter=separator, strict=True)
     titles = []
@@ -80,7 +85,7 @@ def _spectra(run, path):
     footer = None
     for fields in reader:
         line = reader.line_num
-        row = [s.strip() for s in fields]
+        row = [unicodedata.normalize("NFKC", s).strip() for s in fields]
         if not any(row):
             continue
         # Cary repeats the sample title, then appends instrument settings. A
@@ -88,7 +93,17 @@ def _spectra(run, path):
         if len(row) == 1 and (_FOOTER.match(row[0]) or row[0] in titles):
             footer = footer or line
         if footer:
-            require(row[0] and not re.match(r"[+\-.\d]", row[0]), f"第 {footer} 行仪器日志打断测量数据")
+            numeric_pair = False
+            for _, (x, y) in columns.items():
+                if x < len(row) and y < len(row) and row[x] and row[y]:
+                    try:
+                        float(row[x])
+                        float(row[y].removesuffix("%"))
+                        numeric_pair = True
+                        break
+                    except ValueError:
+                        pass
+            require(not numeric_pair, f"第 {footer} 行仪器日志打断测量数据")
             continue
         require(not any(row[width:]), f"第 {line} 行超出列头范围")
         row.extend([""]*(width-len(row)))

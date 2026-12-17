@@ -7,10 +7,12 @@ block_cipher = None
 a = Analysis(
     ['mmc.py'],
     pathex=['./', './ui'],
-    binaries=[('fonts', 'fonts')],
-    datas=[('ui', 'ui'), ('res', 'res'), ('measurement/example-machine.json', 'measurement'),
+    binaries=[],
+    datas=[('ui', 'ui'), ('res', 'res'), ('fonts', 'fonts'),
+           ('measurement/example-machine.json', 'measurement'),
            ('documentation/Recipe-Runs.md', 'documentation'),
-           ('documentation/manual.pdf', 'documentation'), ('COPYING', '.')],
+           ('documentation/manual.pdf', 'documentation'),
+           ('queues', 'queues'), ('log.cfg', '.'), ('COPYING', '.')],
     # execute pyinstaller mmc.spec to compile exe directly 
     # if pyinstaller --onefile --windowed mmc.py is used, it is going to overwrite the spec file
     # and create a malfunctioning exe that does not include the ui file

@@ -48,7 +48,8 @@ class Reference:
         require(sample_id >= 0 and reference_id >= 0 and sample_id != reference_id, "请选择两个不同的探测器")
         x, a = _values(sample)
         other, b = _values(reference)
-        require(len(x) == len(other) and all(map(isclose, x, other)), "两条参考曲线坐标不一致")
+        require(len(x) == len(other) and all(isclose(a, b, abs_tol=1e-9) for a, b in zip(x, other)),
+                "两条参考曲线坐标不一致")
         require(all(b), "参考曲线含零分母")
         ratios = tuple(map(truediv, a, b))
         require(all(ratios) and all(map(isfinite, ratios)), "参考比值无效")
@@ -74,7 +75,7 @@ class ReferenceScan:
             return None
         index = self.counts.get(detector, 0)
         require(index < len(ref.x), "扫描点数超过参考曲线")
-        require(isclose(x, ref.x[index]), f"第 {index + 1} 点与参考坐标不符")
+        require(isclose(x, ref.x[index], abs_tol=1e-9), f"第 {index + 1} 点与参考坐标不符")
         self.counts[detector] = index + 1
         divisor = ref.y[index]
         if ref.channels:

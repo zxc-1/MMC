@@ -1,4 +1,5 @@
 """Load portable UI fonts and share the chosen families with Qt and plots."""
+from functools import lru_cache
 from pathlib import Path
 import sys
 
@@ -69,6 +70,7 @@ def configure(application):
     return ui
 
 
+@lru_cache(maxsize=1)
 def mono_family():
     """Select the cleanest installed monospace face for tabular instrument numerals."""
     available = set(QFontDatabase().families())

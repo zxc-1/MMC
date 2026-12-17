@@ -24,6 +24,8 @@
 
 # import serial
 from __future__ import annotations
+import math
+import re
 from drivers.status_monitor import StatusMonitor
 import time
 from utilities import ports_finder
@@ -38,7 +40,15 @@ class MP_789A_4(StatusMonitor, StageDevice):
     HSM = 4
     MAX_VEL = 60000
     DEF_VEL = 60000
-    MIN_VEL = 0
+    MIN_VEL = 1
+    HOME_TIMEOUT = 300.0
+    MOVE_TIMEOUT = 300.0
+
+    LIMIT_MOVING = 0x02
+    LIMIT_HOME = 0x20
+    LIMIT_UPPER = 0x40
+    LIMIT_LOWER = 0x80
+    LIMIT_DISCONNECTED = LIMIT_UPPER | LIMIT_LOWER
 
     def backend(self)->str:
         return 'MP_789A_4'
@@ -63,6 +73,8 @@ class MP_789A_4(StatusMonitor, StageDevice):
         self._homing = False
         self._moving = False
         self.moving_poll_mutex = Lock()
+        self._state_lock = Lock()
+        self._monitor_error = None
         self._backlash_lock = False
         self.stop_queued = 0
         self._position = 0
@@ -97,6 +109,30 @@ class MP_789A_4(StatusMonitor, StageDevice):
             self.close()
             raise
 
+    def _get_state_lock(self):
+        lock = getattr(self, '_state_lock', None)
+        if lock is None:
+            lock = Lock()
+            self._state_lock = lock
+        return lock
+
+    def _check_monitor_alive(self):
+        worker = getattr(self, 'movement_status_tid', None)
+        if worker is not None and not worker.is_alive():
+            err = getattr(self, '_monitor_error', None)
+            raise RuntimeError(f'MP 789A-4 status monitor stopped: {err}' if err else 'MP 789A-4 status monitor stopped')
+
+    @staticmethod
+    def parse_limit_status(raw) -> int:
+        if isinstance(raw, (bytes, bytearray)):
+            raw = raw.decode('ascii', errors='strict')
+        if not isinstance(raw, str):
+            raise RuntimeError(f'Invalid limit status response: {raw!r}')
+        cleaned = raw.strip().removesuffix('#').strip().removeprefix(']').strip()
+        if not re.fullmatch(r'\d+', cleaned):
+            raise RuntimeError(f'Invalid limit status response: {raw!r}')
+        return int(cleaned)
+
     def movement_status_thread(self):
         # This thread runs in the background.
         # It will be the only thing which calls the internal _is_moving() function.
@@ -104,26 +140,22 @@ class MP_789A_4(StatusMonitor, StageDevice):
         # This way we can ensure that the device is only queried for movement status when it is safe to do so.
 
         while not self._shutdown.wait(0.25):
+            try:
+                axis_moving = self._moving
 
-            axis_moving = self._moving
+                if axis_moving:
+                    if self._backlash_lock:
+                        log.info('Backlash lock is active, but not skipping movement inquiry.')
 
-            if axis_moving:
-                # Check if the backlash lock is active. If so, we should check again later.
-                if self._backlash_lock:
-                    # log.info('Backlash lock is active. Skipping movement inquiry.')
-                    log.info('Backlash lock is active, but not skipping movement inquiry.')
-
-                    # continue
-
-                # Update the movement status of the axis which is moving.
-                log.info('Checking movement status of axis.')
-                self._moving = self._is_moving()
-                log.info(f'Axis is moving? {self._moving}.')
-
-            # Checking for movement in this last case isn't necessary because we know when we initiate an axis move - it should be set to True (moving) when its told to move. The assumption should be that it does begin to move. Then, we use the previous case to prove it isn't moving once its stopped (or failed to start moving).
-            elif not axis_moving:
-                # Update the movement status of all alive axes, since none are reported as moving.
-                log.info('Axis has not been marked or reported as moving. Skipping movement inquiry.')
+                    log.info('Checking movement status of axis.')
+                    self._moving = self._is_moving()
+                    log.info(f'Axis is moving? {self._moving}.')
+                else:
+                    log.info('Axis has not been marked or reported as moving. Skipping movement inquiry.')
+            except Exception as exc:
+                self._monitor_error = exc
+                log.error('MP 789A-4 movement_status_thread error:', exc)
+                break
 
     def set_stage(self, stage):
         pass
@@ -136,199 +168,159 @@ class MP_789A_4(StatusMonitor, StageDevice):
 
         Raises:
             RuntimeError: Raised if the device hits an edge limit-switch before a home switch; may not have a home switch.
-            RuntimeError: Raised if the device hits an edge limit-switch before a home switch; may not have a home switch.
             RuntimeError: Raised when the device attempts to home from a location which it is unable to home from.
 
         Returns:
             bool: Success (True) or failure (False).
         """
+        with self._get_state_lock():
+            if self._homing or self._moving or self._backlash_lock:
+                raise RuntimeError('MP 789A-4 busy')
+            self._homing = True
+            self.stop_queued = 0
 
-        # Halt the device before beginning the homing process.
-        self.stop()
-
-        # Set the movement speed for homing.
-        self._enact_speed_factor(self._home_speed_mult)
-
-        # Set the `_is_homing` flag to disallow simultaneous homing attempts.
-        log.info('Beginning home.')
-        self._homing = True
-
-        # Enable the 789A-4's homing circuit.
-        # self.s.write(b'A8')
-        # time.sleep(MP_789A_4.WR_DLY)
-        # rx = self.s.read(128).decode('utf-8')
-
-        rx = self.s.xfer([b'A8']).decode('utf-8')
-
-        # Check limit switch status.
-        # self.s.write(b']')
-        # time.sleep(MP_789A_4.WR_DLY)
-        # rx_raw = self.s.read(128)
-        rx_raw = self.s.xfer([b']'])
-        rx = rx_raw.decode('utf-8')
-
-        log.debug('RECEIVED (raw):', rx_raw)
-
-        # Carries out the 789A-4 homing algorithm as described in the relevant manual.
-        if (('32' in rx) or ('128' in rx)) and ('+' not in rx and '-' not in rx):
-            log.info('Home switch blocked.')
-
-            # Home switch blocked.
-            # Move at constant velocity (23 KHz).
-            # self.s.write(b'M+23000')
-            self.s.xfer([b'M+23000'])
-
-            # time.sleep(MP_789A_4.WR_DLY)
-            while True:
-                # Check limit status - send every 0.8 seconds.
-                # self.s.write(b']')
-                # time.sleep(MP_789A_4.WR_DLY)     
-                # rx = self.s.read(128).decode('utf-8')
-                rx = self.s.xfer([b']']).decode('utf-8')
-                if ('0' in rx or '2' in rx) and ('+' not in rx and '-' not in rx): # Not-on-a-limit-switch status is 0 when stationary, 2 when in motion.
-                    break
-                elif ('64' in rx or '128' in rx) and ('+' not in rx and '-' not in rx): # If we have hit either of the extreme limit switches and stopped.
-                    # Reset the movement speed.
-                    self._enact_speed_factor(self._move_speed_mult)
-                    log.error('Hit edge limit switch when homing. Does this device have a home sensor?')
-                    raise RuntimeError('Hit edge limit switch when homing. Does this device have a home sensor?')
-                time.sleep(MP_789A_4.WR_DLY * 7)
-            # Soft stop when homing flag is located.
-            # self.s.write(b'@')
+        home_circuit_enabled = False
+        deadline = time.monotonic() + self.HOME_TIMEOUT
+        try:
+            # Halt the device before beginning the homing process.
             self.s.xfer([b'@'])
-            time.sleep(2) 
-            # Back into home switch 2 motor revolutions.
-            self.s.xfer([b'-72000'])
-        # self.s.xfer([b'-108000'])
-            time.sleep(2) 
-            # Go 2 motor revolutions up.
-            # self.s.write(b'+72000')
-        # self.s.xfer([b'+72000'])
-            # time.sleep(3) 
-            # Enable 'high accuracy' circuit.
-            # self.s.write(b'A24')
-            self.s.xfer([b'A24'])
-            # time.sleep(1) 
-            # Find edge of home flag at 1000 steps/sec.
-            # self.s.write(b'F1000,0')
-            # sps = 1000 * MP_789A_4.HSM
-            # msg = f'F{str(sps)},0'
-            # self.s.xfer([msg.encode('utf-8')])
-            self.s.xfer([b'F1000,0'])
-            # time.sleep(5)
-
-            while True:
-                # Check limit status - send every 0.8 seconds.
-                rx = self.s.xfer([b']']).decode('utf-8')
-                if ('0' in rx or '32' in rx) and ('+' not in rx and '-' not in rx): # We're not moving one way or another.
-                    break
-                time.sleep(2)
-
-            # Disable home circuit.
-            # self.s.write(b'A0')
-            self.s.xfer([b'A0'])
-            time.sleep(MP_789A_4.WR_DLY) 
-            pass
-        elif ('0' in rx or '2' in rx or '64' in rx) and ('+' not in rx and '-' not in rx):
-            # NOTE: When not on a limit switch, the device reports 0 when stationary and 2 when in motion. It seems sometimes it may report 2 even when not moving. We should just try to home anyway.
-            if '2' in rx:
-                log.warn('Device is moving. Will attempt to home anyway.')
-            log.info('Home switch not blocked.')
-            # Home switch not blocked.
-            # Move at constant velocity (23 KHz).
-            # self.s.write(b'M-23000')
-            self.s.xfer([b'M-23000'])
             time.sleep(MP_789A_4.WR_DLY)
-            while True:
-                # Check limit status - send every 0.8 seconds.
-                # self.s.write(b']')
-                # time.sleep(MP_789A_4.WR_DLY)     
-                # rx = self.s.read(128).decode('utf-8')
-                rx = self.s.xfer([b']']).decode('utf-8')
-                if ('32' in rx or '34' in rx) and ('+' not in rx and '-' not in rx): # Home-switch-blocked status is 32 when stationary, 34 when in motion.
-                    break
-                elif ('64' in rx or '128' in rx) and ('+' not in rx and '-' not in rx): # If we have hit either of the extreme limit switches and stopped.
-                    # TODO: Some 789s don't have a limit switch. In this case, we will need to home using the lower limit switch... ?
-                    # Reset the movement speed.
-                    self._enact_speed_factor(self._move_speed_mult)
-                    log.error('Hit edge limit switches twice when homing. Does this device have a home sensor?')
-                    raise RuntimeError('Hit edge limit switches twice when homing. Does this device have a home sensor?')
-                time.sleep(MP_789A_4.WR_DLY * 7)
+
+            # Set the movement speed for homing.
+            self._enact_speed_factor(self._home_speed_mult)
+
+            log.info('Beginning home.')
+
+            # Enable the 789A-4's homing circuit.
+            self.s.xfer([b'A8'])
+            home_circuit_enabled = True
+
+            # Check limit switch status.
+            rx_raw = self.s.xfer([b']'])
+            log.debug('RECEIVED (raw):', rx_raw)
+            status = self.parse_limit_status(rx_raw)
+            if (status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+                raise RuntimeError('Limit switch disconnected (status 192).')
+
+            # Carries out the 789A-4 homing algorithm as described in the relevant manual.
+            if (status & self.LIMIT_HOME) or (status & self.LIMIT_LOWER):
+                log.info('Home switch blocked.')
+                self.s.xfer([b'M+23000'])
+
+                while True:
+                    if self.stop_queued:
+                        raise InterruptedError('MP 789A-4 stopped')
+                    if time.monotonic() >= deadline:
+                        self.s.xfer([b'@'])
+                        raise TimeoutError('MP 789A-4 homing timed out')
+                    status = self.parse_limit_status(self.s.xfer([b']']))
+                    if (status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+                        self.s.xfer([b'@'])
+                        raise RuntimeError('Limit switch disconnected during homing.')
+                    if status & self.LIMIT_UPPER:
+                        self.s.xfer([b'@'])
+                        log.error('Hit edge limit switch when homing. Does this device have a home sensor?')
+                        raise RuntimeError('Hit edge limit switch when homing. Does this device have a home sensor?')
+                    if (status & (self.LIMIT_HOME | self.LIMIT_UPPER | self.LIMIT_LOWER)) == 0:
+                        break
+                    time.sleep(MP_789A_4.WR_DLY * 7)
+            elif (status & (self.LIMIT_HOME | self.LIMIT_LOWER)) == 0:
+                if status & self.LIMIT_MOVING:
+                    log.warn('Device is moving. Will attempt to home anyway.')
+                log.info('Home switch not blocked.')
+                self.s.xfer([b'M-23000'])
+                time.sleep(MP_789A_4.WR_DLY)
+
+                while True:
+                    if self.stop_queued:
+                        raise InterruptedError('MP 789A-4 stopped')
+                    if time.monotonic() >= deadline:
+                        self.s.xfer([b'@'])
+                        raise TimeoutError('MP 789A-4 homing timed out')
+                    status = self.parse_limit_status(self.s.xfer([b']']))
+                    if (status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+                        self.s.xfer([b'@'])
+                        raise RuntimeError('Limit switch disconnected during homing.')
+                    if status & self.LIMIT_HOME:
+                        break
+                    if status & self.LIMIT_LOWER:
+                        self.s.xfer([b'@'])
+                        log.error('Hit edge limit switches twice when homing. Does this device have a home sensor?')
+                        raise RuntimeError('Hit edge limit switches twice when homing. Does this device have a home sensor?')
+                    time.sleep(MP_789A_4.WR_DLY * 7)
+            else:
+                log.error('Unknown position to home from.', status)
+                raise RuntimeError('Unknown position to home from (%s).' % (status,))
+
             # Soft stop when homing flag is located.
-            # self.s.write(b'@')
             self.s.xfer([b'@'])
-            time.sleep(2) 
+            time.sleep(2)
+            if self.stop_queued:
+                raise InterruptedError('MP 789A-4 stopped')
             # Back into home switch 2 motor revolutions.
             self.s.xfer([b'-72000'])
             time.sleep(2)
-            # Back into home switch 3 motor revolutions.
-            # self.s.write(b'-108000')
-        # self.s.xfer([b'-108000'])
-            # time.sleep(1) 
-            # Go 2 motor revolutions up.
-            # self.s.write(b'+72000')
-        # self.s.xfer([b'+72000'])
-            # time.sleep(1) 
+            if self.stop_queued:
+                raise InterruptedError('MP 789A-4 stopped')
             # Enable 'high accuracy' circuit.
-            # self.s.write(b'A24')
             self.s.xfer([b'A24'])
-            # time.sleep(1) 
             # Find edge of home flag at 1000 steps/sec.
-            # self.s.write(b'F1000,0')
-
-            # sps = 1000 * MP_789A_4.HSM
-            # msg = f'F{str(sps)},0'
-            # self.s.xfer([msg.encode('utf-8')])
             self.s.xfer([b'F1000,0'])
-            # time.sleep(5) 
 
             while True:
-                # Check limit status - send every 0.8 seconds.
-                rx = self.s.xfer([b']']).decode('utf-8')
-                if ('0' in rx or '32' in rx) and ('+' not in rx and '-' not in rx): # We're not moving one way or another.
+                if self.stop_queued:
+                    raise InterruptedError('MP 789A-4 stopped')
+                if time.monotonic() >= deadline:
+                    self.s.xfer([b'@'])
+                    raise TimeoutError('MP 789A-4 homing timed out')
+                status = self.parse_limit_status(self.s.xfer([b']']))
+                if (status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+                    self.s.xfer([b'@'])
+                    raise RuntimeError('Limit switch disconnected during fine homing.')
+                if (status & self.LIMIT_MOVING) == 0:
                     break
                 time.sleep(2)
 
             # Disable home circuit.
-            # self.s.write(b'A0')
             self.s.xfer([b'A0'])
-            time.sleep(MP_789A_4.WR_DLY) 
-            pass
-        else:
-            # Reset the movement speed.
-            self._enact_speed_factor(self._move_speed_mult)
-            log.error('Unknown position to home from.', rx)
-            raise RuntimeError('Unknown position to home from (%s).'%(rx))
+            home_circuit_enabled = False
+            time.sleep(MP_789A_4.WR_DLY)
 
-        self._moving = True # assume moving until we confirm not
-
-        # The standard is for the device drivers to read 0 when homed if the controller does not itself provide a value.
-        # It is up to the middleware to handle zero- and home-offsets.
-        if (self._moving):
-            log.warn('Post-home movement detected. Entering movement remediation.')
-            # self.s.write(b'@')
+            self._moving = True  # assume moving until we confirm not
             self.s.xfer([b'@'])
             time.sleep(MP_789A_4.WR_DLY * 10)
-        stop_waits = 0
-        
-        while(self._moving):
-            if stop_waits > 3:
-                stop_waits = 0
-                log.warn('Re-commanding that device ceases movement.')
-                # self.s.write(b'@')
-                self.s.xfer([b'@'])
-            stop_waits += 1
-            log.warn('Waiting for device to cease movement.')
-            time.sleep(MP_789A_4.WR_DLY * 10)
+            stop_waits = 0
+            settle_deadline = time.monotonic() + 30.0
 
-        # Reset position and homing status.
-        self._position = 0
-        self._homing = False
+            while self._moving:
+                self._check_monitor_alive()
+                if self.stop_queued:
+                    raise InterruptedError('MP 789A-4 stopped')
+                if time.monotonic() >= settle_deadline:
+                    self.s.xfer([b'@'])
+                    raise TimeoutError('MP 789A-4 failed to stop after homing')
+                if stop_waits > 3:
+                    stop_waits = 0
+                    log.warn('Re-commanding that device ceases movement.')
+                    self.s.xfer([b'@'])
+                stop_waits += 1
+                log.warn('Waiting for device to cease movement.')
+                time.sleep(MP_789A_4.WR_DLY * 10)
 
-        # Reset the movement speed.
-        self._enact_speed_factor(self._move_speed_mult)
-
-        return True
+            self._position = 0
+            return True
+        finally:
+            if home_circuit_enabled:
+                try:
+                    self.s.xfer([b'A0'])
+                except Exception:
+                    pass
+            try:
+                self._enact_speed_factor(self._move_speed_mult)
+            except Exception:
+                pass
+            self._moving = False
+            self._homing = False
 
     def get_position(self):
         """ Returns the current position of the 789A-4.
@@ -415,20 +407,15 @@ class MP_789A_4(StatusMonitor, StageDevice):
     # Internal-calling only.
     def _is_moving(self):
         self.moving_poll_mutex.acquire()
+        try:
+            log.debug('ACQUIRED MOVING POLL MUTEX')
+            status = self.s.xfer([b'^']).decode('utf-8').rstrip()
+            log.debug('789 _status:', status)
+            time.sleep(MP_789A_4.WR_DLY)
 
-        log.debug('ACQUIRED MOVING POLL MUTEX')
-        status = self.s.xfer([b'^']).decode('utf-8').rstrip()
-        log.debug('789 _status:', status)
-        time.sleep(MP_789A_4.WR_DLY)
-
-        if self.status_idle(status):
-            # self._moving = False
-            moving = False
-        else:
-            # self._moving = True
-            moving = True
-
-        self.moving_poll_mutex.release()
+            moving = not self.status_idle(status)
+        finally:
+            self.moving_poll_mutex.release()
 
         self._moving = moving
         return moving
@@ -484,27 +471,21 @@ class MP_789A_4(StatusMonitor, StageDevice):
             position (int): The position in steps.
             backlash (int): The amount of backlash correction to perform in steps.
         """
-
-        if self._homing or self._moving or self._backlash_lock:
-            raise RuntimeError('MP 789A-4 busy')
-        
-        # self.moving_poll_mutex.acquire()
-        self._moving = True
-
-        # Set the movement speed for moving.
-        self._enact_speed_factor(self._move_speed_mult)
-
-        try:
-
+        with self._get_state_lock():
+            if self._homing or self._moving or self._backlash_lock:
+                raise RuntimeError('MP 789A-4 busy')
+            self._moving = True
             self.stop_queued = 0
 
+        try:
+            # Set the movement speed for moving.
+            self._enact_speed_factor(self._move_speed_mult)
+
             log.debug('func: move_to')
-            
             steps = position - self._position
 
             if (steps < 0) and (backlash > 0):
                 self._backlash_lock = True
-
                 try:
                     if self.stop_queued == 0:
                         log.debug('MOVE-DEBUG: Performing overshot manuever.')
@@ -513,23 +494,18 @@ class MP_789A_4(StatusMonitor, StageDevice):
                     if self.stop_queued == 0:
                         log.debug('MOVE-DEBUG: Performing backlash correction.')
                         self.move_relative(backlash, backlash_bypass=True)
-
                 except Exception as e:
                     log.error('Error during backlash correction:', e)
+                    raise
+                finally:
                     self._backlash_lock = False
-                    raise e
-                
-                self._backlash_lock = False
             else:
                 log.debug('MOVE-DEBUG: Performing simple no-backlash move.')
                 self.move_relative(steps)
-
+        finally:
             self.stop_queued = 0
             self._backlash_lock = False
-
-        except Exception as e:
-            # self.moving_poll_mutex.release()
-            raise e
+            self._moving = False
 
         # # Backlash correction only necessary if (1) requested and (2) moving in the negative direction.
         # log.warn('BACKLASH: %d'%(backlash))
@@ -566,61 +542,71 @@ class MP_789A_4(StatusMonitor, StageDevice):
         log.debug('func: move_relative')
         log.info('Being told to move %d steps.'%(steps))
 
-        # Set the movement speed for moving.
-        self._enact_speed_factor(self._move_speed_mult)
-
-        # Query limit switch status.
-        # self.s.write(b']')
-        # time.sleep(MP_789A_4.WR_DLY)     
-        # rx = self.s.read(128).decode('utf-8')
-        rx = self.s.xfer([b']']).decode('utf-8')
-
-        if steps > 0:
-            # Verify we are not at the upper limit.
-            if '64' in rx:
-                log.warn('Upper limit switch hit. Cannot move further in this direction.')
-                raise RuntimeError('Upper limit switch hit. Cannot move further in this direction.')
-
-            log.info('Moving...')
-            self._moving = True
-            log.debug([b'+%d'%(steps)])
-            # self.s.write(b'+%d'%(steps))
-
-            self.s.xfer([self.relative_command(steps)])
-            time.sleep(MP_789A_4.WR_DLY)
-        elif steps < 0:
-            # Verify we are not at the lower limit.
-            if '128' in rx:
-                log.warn('Lower limit switch hit. Cannot move further in this direction.')
-                raise RuntimeError('Lower limit switch hit. Cannot move further in this direction.')
-
-            log.info('Moving...')
-            self._moving = True
-            log.debug(b'-%d'%(steps))
-            # self.s.write(b'-%d'%(steps * -1))
-
-            self.s.xfer([self.relative_command(steps)])
-            time.sleep(MP_789A_4.WR_DLY)
-        else:
+        if steps == 0:
             self._moving = False
             return
 
+        cmd = self.relative_command(steps)
+
+        # Set the movement speed for moving.
+        self._enact_speed_factor(self._move_speed_mult)
+
+        # Query limit switch status via strict bitmask parsing.
+        rx_raw = self.s.xfer([b']'])
+        status = self.parse_limit_status(rx_raw)
+        if (status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+            self._moving = False
+            raise RuntimeError('Limit switch disconnected (status 192).')
+
+        if steps > 0:
+            if status & self.LIMIT_UPPER:
+                self._moving = False
+                log.warn('Upper limit switch hit. Cannot move further in this direction.')
+                raise RuntimeError('Upper limit switch hit. Cannot move further in this direction.')
+        else:
+            if status & self.LIMIT_LOWER:
+                self._moving = False
+                log.warn('Lower limit switch hit. Cannot move further in this direction.')
+                raise RuntimeError('Lower limit switch hit. Cannot move further in this direction.')
+
+        log.info('Moving...')
+        log.debug([cmd])
         self._moving = True
-        if not backlash_bypass:
-            while self.is_moving():
-                log.debug('(not bypass) BLOCKING until movement is completed.')
-                time.sleep(0.05)
-        elif backlash_bypass:
-            while self._moving:
-                log.debug('(bypass) BLOCKING until movement is completed.')
+        try:
+            self.s.xfer([cmd])
+            time.sleep(MP_789A_4.WR_DLY)
+
+            deadline = time.monotonic() + self.MOVE_TIMEOUT
+            while self._moving if backlash_bypass else self.is_moving():
+                self._check_monitor_alive()
+                if self.stop_queued:
+                    break
+                if time.monotonic() >= deadline:
+                    try:
+                        self.s.xfer([b'@'])
+                    except Exception:
+                        pass
+                    raise TimeoutError('MP 789A-4 movement timed out')
+                log.debug('BLOCKING until movement is completed.')
                 time.sleep(0.05)
 
-        log.debug('FINISHED BLOCKING because moving is', self._moving)
-        time.sleep(MP_789A_4.WR_DLY)
-        
-        if self.stop_queued:
-            raise InterruptedError('MP 789A-4 stopped')
-        self._position += steps
+            log.debug('FINISHED BLOCKING because moving is', self._moving)
+            time.sleep(MP_789A_4.WR_DLY)
+
+            if self.stop_queued:
+                raise InterruptedError('MP 789A-4 stopped')
+
+            post_status = self.parse_limit_status(self.s.xfer([b']']))
+            if (post_status & self.LIMIT_DISCONNECTED) == self.LIMIT_DISCONNECTED:
+                raise RuntimeError('Limit switch disconnected during move.')
+            if steps > 0 and (post_status & self.LIMIT_UPPER):
+                raise RuntimeError('Upper limit switch hit during move.')
+            if steps < 0 and (post_status & self.LIMIT_LOWER):
+                raise RuntimeError('Lower limit switch hit during move.')
+
+            self._position += steps
+        finally:
+            self._moving = False
 
     def set_home_speed_mult(self, speed):
         log.info(f'Setting home speed multiplier to {speed}.')
@@ -633,6 +619,8 @@ class MP_789A_4(StatusMonitor, StageDevice):
         self._enact_speed_factor(self._move_speed_mult)
 
     def _enact_speed_factor(self, speed_factor):
+        if not math.isfinite(speed_factor):
+            raise ValueError(f'Invalid speed factor: {speed_factor}')
         vel_int = int(speed_factor * MP_789A_4.MAX_VEL)
 
         log.debug('_enact_speed_factor: (pre)', vel_int)
@@ -643,7 +631,7 @@ class MP_789A_4(StatusMonitor, StageDevice):
             vel_int = MP_789A_4.MIN_VEL
 
         msg = f'V{str(vel_int)}'
-        rx = self.s.xfer([msg.encode('utf-8')]).decode('utf-8')
+        self.s.xfer([msg.encode('utf-8')])
 
         log.debug('_enact_speed_factor: (post)', vel_int)
 
@@ -782,6 +770,18 @@ class MP_789A_4_DUMMY(StageDevice):
     def long_name(self):
         log.debug('func: long_name')
         return self.l_name
+
+    def open(self):
+        pass
+
+    def close(self):
+        pass
+
+    def set_stage(self, stage):
+        pass
+
+    def get_stage(self):
+        return None
 
 """ 
 McPherson Model 789A-4 Scan Controller Command Set

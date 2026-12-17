@@ -10,7 +10,9 @@ PROBE_TIMEOUT_SECONDS = 8
 def query(kind):
     executable = Path(sys.executable)
     if executable.name.lower() == 'pythonw.exe':
-        executable = executable.with_name('python.exe')
+        console = executable.with_name('python.exe')
+        if console.exists():
+            executable = console
     command = ([sys.executable, '--port-probe', kind] if getattr(sys, 'frozen', False) else
                [str(executable), '-u', '-B', '-X', 'utf8', '-X', 'faulthandler',
                 str(Path(__file__).resolve()), kind])
@@ -26,7 +28,7 @@ def query(kind):
     if details and sys.stderr is not None:
         print(details, file=sys.stderr, flush=True)
     if result.returncode:
-        reason = f' · {details.splitlines()[-1]}' if result.returncode == 1 and details else ''
+        reason = f' · {details.splitlines()[-1]}' if details else ''
         raise OSError(f'{kind} 设备查询异常退出 0x{result.returncode & 0xffffffff:08X}{reason}')
     try:
         ports = json.loads(result.stdout)

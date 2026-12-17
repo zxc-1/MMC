@@ -90,21 +90,52 @@ class Motion:
             raise
         self.claim, self._axes = claim, axes
 
+    def _rollback(self):
+        guard, self.guard = self.guard, None
+        claim, self.claim = self.claim, None
+        self._axes = []
+        if guard is not None:
+            if guard.expired:
+                self.operations.motion_blocked = True
+            guard.close()
+        if claim is not None:
+            claim.release()
+
     def move(self, axis, target):
         self._begin()
-        self._axes.append(("move", axis))
-        if self.guard.check() and axis.move_to(target, False) is False:
-            raise RuntimeError("Axis refused move")
+        try:
+            self._axes.append(("move", axis))
+            if self.guard.check() and axis.move_to(target, False) is False:
+                raise RuntimeError("Axis refused move")
+        except Exception:
+            self._rollback()
+            raise
 
     def home(self, axes):
         if not axes:
             raise ValueError("请先分配控制器")
         self._begin()
-        for key, device in axes:
-            self._axes.append((key, device))
-            if not self.guard.check():
-                return
-            device.home()
+        started = []
+        try:
+            for key, device in axes:
+                self._axes.append((key, device))
+                if not self.guard.check():
+                    return
+                if device.home() is False:
+                    raise RuntimeError(f"{key} 控制器拒绝回零")
+                started.append((key, device))
+        except Exception:
+            if not started:
+                self._rollback()
+            else:
+                self._axes = started
+                try:
+                    self.stop(started)
+                except Exception:
+                    pass
+                self._rollback()
+                self.operations.motion_blocked = True
+            raise
 
     def stop(self, axes=None):
         if self.guard:
@@ -115,6 +146,8 @@ class Motion:
             stop_axes(self._axes if axes is None else axes)
         except RuntimeError:
             self.operations.motion_blocked = True
+            self.homing = False
+            self._rollback()
             raise
 
     def observe(self, frame=None):
@@ -125,9 +158,10 @@ class Motion:
             guard, self.guard = self.guard, None
             if guard.expired:
                 self.operations.motion_blocked = True
+                self.homing = False
         else:
             guard = None
-        if idle and self.claim:
+        if (idle or (guard and guard.expired)) and self.claim:
             self.claim.release()
             self.claim = None
             self._axes = []

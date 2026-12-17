@@ -4,107 +4,8 @@ from functools import lru_cache
 
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QLayout,
-                             QPushButton, QSizePolicy, QSpinBox, QDoubleSpinBox)
+from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy
 from utilities_qt.typography import font_rule
-
-
-STYLE = """
-QMainWindow, QDialog, QWidget#centralwidget {background:#eef3f8;}
-QWidget {color:#193248; font-size:14px; font-style:normal;}
-QFrame#frame_11, QFrame#frame_12, QFrame#table_frame {border:none;}
-QFrame#frame_2, QFrame#frame_9, QFrame#frame_10 {
-    background:white; border:1px solid #d6e0ea; border-radius:8px;
-}
-QLabel {background:transparent; border:none;}
-QMenuBar {background:#ffffff; padding:2px 6px; border-bottom:1px solid #d9e3ed;}
-QMenuBar::item {padding:4px 12px; background:transparent; font-size:13px;}
-QMenuBar::item:selected, QMenu::item:selected {background:#e3eff9; color:#115685;}
-QMenu {background:white; border:1px solid #c7d4e1; padding:4px;}
-QMenu::item {padding:6px 18px;}
-QStatusBar {background:#eef3f8; color:#536980;}
-QStatusBar::item {border:none;}
-QStatusBar QLabel {color:#60758a; font-size:12px;}
-QLabel#plotTitle, QLabel#label_13, QLabel#heading {font-weight:600; font-size:16px; color:#132f48;}
-QLabel#label_8, QLabel#label_9, QLabel#label_10, QLabel#label_11 {font-weight:600; font-size:15px;}
-QLabel#plotReadout, QLabel#hint {font-size:13px; color:#506a81;}
-QLabel#plotReadout {padding:9px; background:#f1f6fa; border-radius:5px;}
-QLabel#runStep {font-size:17px; font-weight:600; color:#153951;}
-QLabel#runHint {background:#e9f5fb; padding:9px; color:#0e587e; border-radius:5px;}
-QLabel#runHint[attention="true"] {background:#fff2d8; color:#7e4305;}
-QLabel#status_label {color:#056684; font-weight:600;}
-QGroupBox {border:1px solid #dce6ee; border-radius:6px; margin-top:10px;
-    padding-top:12px; font-weight:600; font-size:13px; background:#ffffff;}
-QGroupBox::title {subcontrol-origin:margin; left:8px; padding:0 5px; color:#526a80;}
-QComboBox::drop-down {width:24px; border:0; border-left:1px solid #d7e2ec;}
-QGroupBox#recipeControls {border:none; margin:0; padding:0;}
-QScrollBar:vertical {background:#f1f5f8; width:9px; margin:0;}
-QScrollBar::handle:vertical {background:#c5d3df; border-radius:4px; min-height:26px;}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {height:0;}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {background:none;}
-QScrollArea, QScrollArea > QWidget > QWidget {background:white; border:0;}
-QSplitter::handle {background:transparent;}
-QSplitter::handle:hover {background:#b4cfdf;}
-QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {
-    background:white; color:#132c44; border:1px solid #bdcddb; border-radius:4px;
-    min-height:26px; padding:2px 6px; selection-background-color:#10689a;
-}
-QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {border-color:#007daf;}
-QComboBox:disabled, QLineEdit:read-only {color:#4b6377; background:#f3f6fa;}
-QComboBox QAbstractItemView {background:white; selection-background-color:#e3eff9; selection-color:#16435c;}
-QPlainTextEdit {background:#f6f9fc; border:1px solid #dfe8ee; color:#4b6277; font-size:13px; border-radius:4px;}
-QPushButton {
-    border:1px solid #c6d4df; border-radius:5px; padding:4px 11px;
-    min-height:22px; color:#21435e; background:white; font-weight:500;
-}
-QPushButton:hover {background:#eaf4fa; border-color:#88b3c9;}
-QPushButton:focus {border-color:#128ac2;}
-QPushButton:pressed {background:#d6eaf6;}
-QPushButton#manualMode, QPushButton#recipeMode {font-weight:600; min-width:76px;}
-QPushButton:checked, QPushButton#primary, QPushButton#begin_scan_button,
-QPushButton#begin_scan_button_3, QPushButton#begin_scan_button_4, QPushButton#acc_button {
-    background:#09699a; border-color:#09699a; color:white; font-weight:600;
-}
-QPushButton#primary:hover, QPushButton#begin_scan_button:hover, QPushButton#acc_button:hover {
-    background:#055580; border-color:#055580;
-}
-QPushButton:disabled, QPushButton#primary:disabled, QPushButton#begin_scan_button:disabled,
-QPushButton#acc_button:disabled {background:#edf2f6; color:#6a8093; border-color:#e1e9ef;}
-QPushButton:checked:disabled {background:#175e80; color:white; border-color:#175e80;}
-QPushButton#delete_data_button {color:#a83239;}
-QPushButton[disclosure="true"] {border:none; background:#edf4fa; color:#285674; min-height:18px; padding:1px 7px;}
-QPushButton[disclosure="true"]:hover {background:#d1e8f5;}
-QFrame#commandBar {background:#142e46; border:0; border-radius:7px;}
-QFrame#commandBar QPushButton {
-    color:#eef7ff; background:#203f59; border:1px solid #37576f;
-    min-height:22px; padding:4px 11px;
-}
-QFrame#commandBar QPushButton:hover {background:#345b79;}
-QFrame#commandBar QPushButton:disabled {color:#9fb5c9; background:#18354e;}
-QFrame#commandBar QPushButton#master_stop_button {background:#be333f; color:white; border:1px solid #e1616b; font-weight:600; min-width:66px;}
-QFrame#commandBar QPushButton#master_stop_button:hover {background:#a02832;}
-QLabel#brand {color:white; font-size:19px; font-weight:bold;}
-QLabel#brandCaption {color:#cedeea; font-size:14px; font-weight:500;}
-QLabel#signal {background:#d8f1f1; color:#096065; border-radius:4px; padding:4px 9px; font-size:13px;}
-QLabel#offline {background:#ffeac1; color:#734309; border-radius:4px; padding:4px 9px; font-size:13px;}
-QTabWidget::pane {border:0; background:white;}
-QTabBar::tab {padding:6px 14px; margin-right:3px; color:#51687a; background:white; border-bottom:2px solid #ebf0f4;}
-QTabBar::tab:selected {background:#eef7ff; border-bottom-color:#1075aa; color:#095788; font-weight:600;}
-QTableView {background:white; alternate-background-color:#f6f9fc; border:none; color:#1c344c;
-    gridline-color:#e1e9ef; selection-background-color:#d8edff; selection-color:#074c78;}
-QHeaderView::section, QTableCornerButton::section {color:#4a6177; font-size:13px; font-weight:600;
-    background:#edf3f8; border:none; padding:6px 4px; border-bottom:1px solid #dbe4ed;}
-QTableView QLineEdit {border:none; padding:1px; min-height:20px; background:transparent;}
-QToolBar {background:white; border:none; spacing:3px;}
-QToolButton {background:white; border:none; border-radius:4px; padding:3px;}
-QToolButton:hover, QToolButton:checked {background:#deedf9;}
-QProgressBar {border:0; background:#d9e5ee; color:#162e42; border-radius:4px; text-align:center;}
-QProgressBar::chunk {background:#0786a9; border-radius:4px;}
-QLabel#deviceTitle {color:#172f48; font-size:21px; font-weight:600;}
-QLabel#emptyPlot {font-size:18px; font-weight:600; color:#5b7185;}
-QLabel#axisValue {color:#0c496e; font-weight:600; font-size:17px;}
-QLabel#axisCaption {font-size:12px; color:#536c80;}
-"""
 
 
 ART = Path(__file__).resolve().parents[1] / "res" / "workspace"
@@ -202,38 +103,9 @@ def device_manager(w):
     d.acc_button.setFocus()
 
 
-def command_bar(w):
-    strip = QFrame(w.centralwidget)
-    strip.setObjectName("commandBar")
-    layout = QHBoxLayout(strip)
-    layout.setContentsMargins(16,9,12,9)
-    layout.setSpacing(9)
-    logo = QLabel()
-    logo.setPixmap(glyph("wave","#67d4e6").pixmap(29,29))
-    layout.addWidget(logo)
-    for text, name in (("MMC","brand"),("光谱测量","brandCaption"),
-                       ("模拟模式" if w.dummy else "仪器已连接","offline" if w.dummy else "signal")):
-        title = QLabel(text)
-        title.setObjectName(name)
-        layout.addWidget(title)
-    layout.addStretch()
-    for button,title,shape in ((w.open_queue_file_button,"打开队列","folder"),
-                               (w.begin_queue_button,"执行队列","start"),
-                               (w.home_all_axes,"全部回零","home"),
-                               (w.save_config_button,"机台设置","config"),
-                               (w.master_stop_button,"停止","stop")):
-        fit(button,title)
-        button.setIcon(glyph(shape))
-        button.setIconSize(QSize(17,17))
-        layout.addWidget(button)
-    for item in (w.line_3,w.line_5,w.settings,w.begin_scan_top,w.stop_scan_button,
-                 w.stop_scan_button_3,w.stop_scan_button_4):
-        item.hide()
-    w.verticalLayout_6.insertWidget(0,strip)
-
-
 def main_window(w):
-    w.setStyleSheet(font_rule() + STYLE)
+    from utilities_qt import theme
+    w.setStyleSheet(font_rule() + theme.qss_main())
     for item in (w.begin_scan_top,w.stop_scan_button,w.stop_scan_button_3,w.stop_scan_button_4):
         item.hide()
     w.verticalLayout_6.setContentsMargins(12,9,12,0)
@@ -356,60 +228,3 @@ def main_window(w):
         item.hide()
     from utilities_qt.view_bindings import attach_workbench
     attach_workbench(w)
-
-
-def position_bar(w):
-    for i,(name,title,reading) in enumerate((("label_23","主轴","currpos_nm"),
-            ("label_26","滤光轮","fwa_pos"),("label_33","样品旋转","sra_pos"),
-            ("label_43","样品角度","saa_pos"),("label_51","样品平移","sta_pos"),
-            ("label_39","探测器旋转","dra_pos")),1):
-        frame = getattr(w,f"pframe_{i}")
-        frame.setFrameShape(QFrame.NoFrame)
-        frame.setMinimumSize(0,0)
-        frame.setMaximumSize(235,32)
-        value = getattr(w,reading)
-        caption = getattr(w,name)
-        unit = getattr(w,("label","label_20","label_34","label_44","label_52","label_40")[i-1])
-        original = frame.layout()
-        line = original.itemAt(1).layout()
-        line.insertWidget(0,caption)
-        line.setSpacing(6)
-        caption.setMinimumSize(0,0)
-        caption.setMaximumSize(16777215,22)
-        value.setMinimumSize(102,0)
-        value.setMaximumSize(16777215,26)
-        value.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
-        value.setStyleSheet("font-size:17px; font-weight:600; color:#115375")
-        caption.setStyleSheet("font-size:13px; color:#546e83")
-        unit.setMinimumWidth(0)
-        unit.setAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-        frame.setSizePolicy(QSizePolicy.Maximum,QSizePolicy.Fixed)
-        frame.layout().setContentsMargins(2,0,6,0)
-        frame.layout().setSpacing(1)
-        caption.setText(title)
-        caption.setObjectName("axisCaption")
-        value.setObjectName("axisValue")
-        if value.text().startswith("-888"):
-            value.setText("—")
-    w.verticalLayout_28.setSpacing(6)
-    w.horizontalLayout_4.setContentsMargins(4,2,4,0)
-    w.horizontalLayout_4.setSpacing(14)
-    w.horizontalLayout_32.setSpacing(12)
-    if sum(not getattr(w, f"pframe_{i}").isHidden() for i in range(1,7)) <= 1:
-        w.verticalLayout_28.removeItem(w.horizontalLayout_4)
-        w.horizontalLayout_4.takeAt(6)
-        w.horizontalLayout_32.insertLayout(0,w.horizontalLayout_4)
-    w.label_2.setMinimumWidth(64)
-    w.label_2.setMaximumWidth(78)
-    w.status_label.setMinimumWidth(136)
-    w.status_label.setMaximumWidth(176)
-    w.progressbar.setFixedHeight(8)
-    w.progressbar.setTextVisible(False)
-    w.progressbar.setRange(0,100)
-    w.progressbar.setValue(0)
-    w.progress_percent=QLabel("0%")
-    w.progress_percent.setMinimumWidth(40)
-    w.progressbar.valueChanged.connect(lambda v:w.progress_percent.setText(f"{max(v,0)}%"))
-    w.horizontalLayout_32.addWidget(w.progress_percent)
-    w.horizontalLayout_32.setContentsMargins(4,0,4,0)
-    w.scan_time.setMinimumWidth(0)

@@ -137,7 +137,7 @@ class RunTask:
 
     def _finish_stop(self):
         s = self._session
-        if "retest_index" in self._record and s.state == "review":
+        if s.state == "review":
             if s.source == "serial":
                 s.disconnect()
             else:
@@ -196,20 +196,27 @@ class RunTask:
     def pause(self):
         if not self._running:
             return self._session.pause()
-        self._pause.set()
+        with self._condition:
+            if self._ended:
+                if not self._cancel.is_set() and self._session.state == "confirm":
+                    self._session.pause()
+                    self._record = deepcopy(self._session.run)
+                return
+            self._pause.set()
 
     def stop(self):
         if not self._running:
             return self._session.stop()
-        self._record["state"] = "stopping"
-        self._record["events"].append(dict(self._record["events"][-1], message="停止中，正在结束采集"))
         with self._condition:
-            # A completed retest belongs to review even before the next Qt poll.
-            # Do not set the shared station cancellation event after handoff.
-            if self._ended and "retest_index" in self._record and self._session.state == "review":
+            # A completed run or retest already in review belongs to review even
+            # before the next Qt poll. Do not set the shared station cancellation event.
+            if self._ended and self._session.state == "review":
                 return
             if self._cancel.is_set():
                 return
+            self._record["state"] = "stopping"
+            if self._record.get("events"):
+                self._record["events"].append(dict(self._record["events"][-1], message="停止中，正在结束采集"))
             self._cancel.set()
             if self._ended:
                 self.worker = Thread(target=self._late_stop, args=(self.worker,), name="MMC-stop")

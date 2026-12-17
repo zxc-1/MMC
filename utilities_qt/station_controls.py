@@ -114,8 +114,11 @@ class Profiles:
     def edit(self):
         from utilities_qt.profile_ui import ProfileDialog
         dialog = ProfileDialog(self.host.dmw, deepcopy(self.selected))
-        if dialog.exec():
-            self.select(dialog.profile)
+        try:
+            if dialog.exec():
+                self.select(dialog.profile)
+        finally:
+            dialog.deleteLater()
 
     def select(self, profile):
         validated_steps(profile)
@@ -228,9 +231,15 @@ class StationControls:
         try:
             finished = self.jobs.poll(self.receive)
         except Exception as exc:
+            self.timer.stop()
             self.failed = True
-            h.runtime.control.stop()
+            try:
+                h.runtime.control.stop()
+            except Exception:
+                pass
             h.QMessageBoxCritical("Manual data",str(exc))
+            if self.jobs.thread is not None:
+                self.timer.start(35)
             return
         if finished:
             self.timer.stop()

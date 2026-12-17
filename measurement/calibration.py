@@ -41,13 +41,17 @@ def steps_per_nm(model_index, grating_density, saved):
 def read_instrument(path):
     try:
         data = load_config(str(path), True)
-        estimate = steps_per_nm(data["modelIndex"],data["gratingDensity"],0)
-        saved = steps_per_nm(data["modelIndex"],data["gratingDensity"],data["mdSp"])
+        try:
+            estimate = steps_per_nm(data["modelIndex"], data["gratingDensity"], 0)
+        except Exception:
+            estimate = None
+        saved = steps_per_nm(data["modelIndex"], data["gratingDensity"], data["mdSp"])
     except Exception as exc:
         raise RuntimeError(f"无法读取原配置，已保留文件 {path} · {exc}") from exc
+    est_text = f"{estimate:.12g} 步/nm" if estimate is not None else "未知（该型号无几何估算）"
     return (f"历史配置   {path.name}\n主轴 {saved:.12g} 步/nm"
             f"   ·   {'来自原配置' if data['mdSp'] else '原配置缺失，仅有估算'}\n"
-            f"型号估算 {estimate:.12g} 步/nm   ·   光栅 {data['gratingDensity']:g}\n"
+            f"型号估算 {est_text}   ·   光栅 {data['gratingDensity']:g}\n"
             f"原点偏移 {data['zeroOffset']:g} nm   ·   范围 {data['minPosition']:g} 至 {data['maxPosition']:g} nm\n"
             f"样品轴 {data['srSp']:g} 步/°   ·   探测器轴 {data['drSp']:g} 步/°\n"
             "只读核对。请以现场校准凭证为准，未将数值写入机台。")

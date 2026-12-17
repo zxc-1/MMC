@@ -121,6 +121,10 @@ class RecipeControls(QGroupBox):
         return dlg, QVBoxLayout(dlg)
 
     def guard(self,func):
+        timer = getattr(self, "timer", None)
+        was_active = bool(timer and timer.isActive())
+        if was_active:
+            timer.stop()
         try:
             func()
         except Exception as exc:
@@ -128,6 +132,12 @@ class RecipeControls(QGroupBox):
             QMessageBox.warning(self,"操作未完成",f"{exc}")
             if self.session and self.session.state not in ("review","archived"):
                 self.refresh()
+        finally:
+            if was_active and timer is not None:
+                try:
+                    timer.start(50)
+                except RuntimeError:
+                    pass
 
     def button(self,text,callback,kind='',icon=None):
         b=QPushButton(text)
@@ -384,8 +394,7 @@ class RecipeControls(QGroupBox):
             text = "等待采集"
             if rows:
                 t = rows[0]
-                text += (f"<br><span style='font-size:14px;font-weight:400'>"
-                         f"首条　{t['start']:g}–{t['stop']:g} nm　·　{ROLES[t['role']]}</span>")
+                text = f"等待采集\n首条　{t['start']:g}–{t['stop']:g} nm　·　{ROLES[t['role']]}"
             self.view.display.empty_state.setText(text)
         fill(self.plan, [[n+1,f"{r['angle']:g}°",r['pol'],f"{r['start']:g}–{r['stop']:g}",
                           r['filter'],ROLES[r['role']],r['count'],r['placement']] for n,r in enumerate(rows)])

@@ -22,7 +22,7 @@
 #
 #
 
-from threading import Lock
+from threading import RLock
 from time import sleep
 
 from .stagedevice import StageDevice
@@ -39,17 +39,22 @@ def _kinesis():
 
 class ThorlabsKST101(StageDevice):
     OPEN_DEVICES = set()
-    LOCK = Lock()
+    LOCK = RLock()
 
     @staticmethod
-    def list_devices():
-        # Building the list is passive. Do not connect to other USB devices to get labels.
+    def _list_devices_unlocked():
         api = _kinesis()
         try:
             api.DeviceManagerCLI.BuildDeviceList()
             return list(map(str, api.DeviceManagerCLI.GetDeviceList(api.KCubeStepper.DevicePrefix)))
         except Exception as error:
             raise RuntimeError(f"KST device enumeration failed · {error}") from error
+
+    @classmethod
+    def list_devices(cls):
+        # Building the list is passive. Do not connect to other USB devices to get labels.
+        with cls.LOCK:
+            return cls._list_devices_unlocked()
 
     def __init__(self, ser, pollingIntervalMs=250):
         self._dev = None
@@ -61,7 +66,7 @@ class ThorlabsKST101(StageDevice):
         with self.LOCK:
             if self.serial in self.OPEN_DEVICES:
                 raise RuntimeError(f"KST {self.serial} already open")
-            if self.serial not in self.list_devices():
+            if self.serial not in self._list_devices_unlocked():
                 raise RuntimeError(f"KST {self.serial} not found")
             self.api = _kinesis()
             try:
@@ -96,18 +101,29 @@ class ThorlabsKST101(StageDevice):
                 raise RuntimeError(f"KST {self.serial} · {error}") from error
 
     def _disconnect(self):
-        if self._dev is None:
+        dev = self._dev
+        if dev is None:
             return
         try:
             if self._polling:
-                self._dev.StopPolling()
+                dev.StopPolling()
         finally:
-            self._dev.Disconnect()
-            self._dev = None
-            self._polling = False
-            self.OPEN_DEVICES.discard(self.serial)
+            try:
+                dev.Disconnect()
+            finally:
+                self._dev = None
+                self._polling = False
+                self.OPEN_DEVICES.discard(self.serial)
+
+    def _require_dev(self):
+        dev = self._dev
+        if dev is None:
+            raise RuntimeError(f"KST {self.serial} is closed")
+        return dev
 
     def close(self):
+        if self._dev is None and self.serial not in self.OPEN_DEVICES:
+            return
         with self.LOCK:
             self._disconnect()
 
@@ -118,30 +134,43 @@ class ThorlabsKST101(StageDevice):
         return self._stage
 
     def home(self, timeout_ms=90000):
-        return self._dev.Home(timeout_ms)
+        with self.LOCK:
+            return self._require_dev().Home(timeout_ms)
 
     def get_position(self):
-        return int(self._dev.Position_DeviceUnit)
+        with self.LOCK:
+            return int(self._require_dev().Position_DeviceUnit)
 
     def stop(self):
         # A controller may require manual homing after a stop. Never start it here.
-        return self._dev.Stop(0)
+        with self.LOCK:
+            return self._require_dev().Stop(0)
 
     def is_moving(self):
-        return str(self._dev.State) in ("Moving", "Homing")
+        with self.LOCK:
+            return str(self._require_dev().State) in ("Moving", "Homing")
 
     def is_homing(self):
-        return str(self._dev.State) == "Homing"
+        with self.LOCK:
+            return str(self._require_dev().State) == "Homing"
 
     def move_to(self, position, backlash=None, timeout_ms=60000):
-        return self._dev.MoveTo_DeviceUnit(int(position), timeout_ms)
+        target = int(position)
+        if not -2**31 <= target < 2**31:
+            raise ValueError(f"KST position out of Int32 range: {target}")
+        with self.LOCK:
+            return self._require_dev().MoveTo_DeviceUnit(target, timeout_ms)
 
     def move_relative(self, steps, timeout_ms=60000):
-        if steps:
+        delta = int(steps)
+        if not -2**31 < delta < 2**31:
+            raise ValueError(f"KST relative steps out of Int32 range: {delta}")
+        if delta:
             direction = self.api.MotorDirection
-            return self._dev.MoveRelative_DeviceUnit(
-                direction.Forward if steps > 0 else direction.Backward,
-                self.api.Int32(abs(int(steps))), timeout_ms)
+            with self.LOCK:
+                return self._require_dev().MoveRelative_DeviceUnit(
+                    direction.Forward if delta > 0 else direction.Backward,
+                    self.api.Int32(abs(delta)), timeout_ms)
 
     def set_home_speed_mult(self, speed):
         self._home_speed_mult = speed
