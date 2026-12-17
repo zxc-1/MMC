@@ -87,6 +87,7 @@ def connect_actions(host):
     host.detector_rotate_home_button.clicked.connect(host.manual_home_dmr)
     host.detector_rotate_move_button.clicked.connect(
         host.move_to_position_button_pressed_dr)
+    host.scan_type_combo.addItem('Rotation')
     host.scan_type_combo.addItem('Translation')
     host.scan_type_combo.addItem('Rot-Det Theta2Theta')
     host.begin_scan_button_3.clicked.connect(
@@ -217,7 +218,6 @@ def setup_panels(host, show_filter, show_sample, show_detector):
         host.detector_axis.setMaxCount(0)
         host.detector_area_collap.setText('X')
         host.detector_area_collap.setEnabled(False)
-    host.scan_type_combo.addItem('Rotation')
 
 
 def setup_interlocks(host):
@@ -298,7 +298,8 @@ def attach_workspace(host):
         host.station_controls.constrain()
         port = VerifiedPort(host.station_controls.jobs, host.station_controls.started)
     else:
-        host.currpos_nm.setText('—')
+        for field in (host.currpos_nm, host.fwa_pos, host.sra_pos, host.saa_pos, host.sta_pos, host.dra_pos):
+            field.setText('—')
         port = DriverPort(host.runtime.motion, host.motion_controllers, host.scan,
                           host.update_position_displays_thread.configure)
     from utilities_qt.view_bindings import recipe_panel

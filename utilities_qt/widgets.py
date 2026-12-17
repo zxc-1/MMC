@@ -295,6 +295,6 @@ def open_file(path):
             f"无法打开，请直接查看 {path}")
 
 
-def ask(text):
-    return QMessageBox.question(None,"确认操作",text,
+def ask(text, parent=None):
+    return QMessageBox.question(parent,"确认操作",text,
                QMessageBox.Yes|QMessageBox.No,QMessageBox.No)==QMessageBox.Yes
