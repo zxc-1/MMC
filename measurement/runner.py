@@ -191,6 +191,25 @@ class Session:
         prefix = f"复测 · {retest_reason}    " if retest_reason else ""
         self.set_state("confirm", prefix+"待确认    "+(self.prompt or ROLES[r["role"]]))
 
+    def _has_complete_selection(self):
+        selected = self.run.get("selected", ())
+        plan = self.run.get("plan", ())
+        return bool(selected) and len(selected) == len(plan) and None not in selected
+
+    def _restore_retest_review(self, message):
+        index = self.run.pop("retest_index")
+        previous = self.state
+        count = len(self.run["events"])
+        try:
+            self.abort("review", message)
+        except Exception:
+            self.run["retest_index"] = index
+            self.run["state"] = previous
+            del self.run["events"][count:]
+            raise
+        self.pausing = False
+        self.pause_requested.clear()
+
     def accept_switch(self):
         require(self.state=='confirm', "当前无需确认")
         require(self.source!='serial' or self.device is not None, "当前设备尚未接入")
@@ -198,6 +217,8 @@ class Session:
             self._check_retest_station(self.station)
         self.before = self.manual_target
         self.points = []
+        self.pausing = False
+        self.pause_requested.clear()
         if self.source != "file":
             self._reserve()
 
@@ -226,7 +247,10 @@ class Session:
             self._close_guard()
             if isinstance(exc, ControlLost):
                 self.disconnect()
-                self.abort('locked', str(exc))
+                if "retest_index" in self.run and self._has_complete_selection():
+                    self._restore_retest_review(f"{exc} · 复测中断，机台已锁定待核验，已保留原选用结果")
+                else:
+                    self.abort('locked', str(exc))
             else:
                 self.abort('fault',str(exc))
             raise
@@ -257,7 +281,10 @@ class Session:
                         and str(self.driver_error) not in message):
                     message += f" · {self.driver_error}"
                 self.disconnect()
-                self.set_state('locked', message + ' · 停止未确认，请核查现场设备')
+                if "retest_index" in self.run and self._has_complete_selection():
+                    self._restore_retest_review(message + ' · 复测已中止，机台已锁定待核验，已保留原选用结果')
+                else:
+                    self.set_state('locked', message + ' · 停止未确认，请核查现场设备')
             return
         if self.state!='scanning':
             return
@@ -310,6 +337,7 @@ class Session:
                     self.finish()
                     return
                 x,y=data
+                require(len(self.points) < len(self.grid), "仪器点数超出计划")
                 require(math.isfinite(y) and abs(x-self.grid[len(self.points)])<1e-9,"仪器数据异常")
                 self.file.write(f'{x},{y}\n')
                 self.points.append((x,y))
@@ -491,6 +519,15 @@ class Session:
         if self.state in ('archived','stopped','review','locked'):
             return
         if self.source=='serial' and self.state in ('stopping','scanning'):
+            for a in self.run['attempts']:
+                if a['state']=='pending':
+                    a.update(state='interrupted', ended=now())
+            if "retest_index" in self.run and self._has_complete_selection():
+                self.run.pop("retest_index", None)
+                self.pausing = False
+                self.pause_requested.clear()
+                self.set_state('review','上次实机复测意外中断，已保留原选用结果；继续操作前必须重新核验机台位置')
+                return
             self.set_state('locked','上次实机控制意外中断，必须重新核验位置')
             return
         for a in self.run['attempts']:

@@ -52,6 +52,7 @@ from time import sleep
 # import datetime as dt
 from utilities import safe_serial
 import threading
+from decimal import Decimal, ROUND_HALF_UP
 
 import math
 # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
@@ -143,10 +144,19 @@ def new_motion_controller(dummy: bool, dev_model: str, man_port: str = None):
         else:
             parent = mp792.MP_792(man_port)
         # Creates a motion controller for each axis while also not enabling dead axes.
-        for i, status in enumerate(parent.axis_alive):
-            if status:
-                log.info('Creating motion controller for axis ', i)
-                devs.append(MotionController(dummy, 'MP_792_AXIS_%d'%(i), man_port, i, parent))
+        try:
+            for i, status in enumerate(parent.axis_alive):
+                if status:
+                    log.info('Creating motion controller for axis ', i)
+                    devs.append(MotionController(dummy, 'MP_792_AXIS_%d'%(i), man_port, i, parent))
+        except Exception:
+            close = getattr(parent, 'close', None)
+            if close is not None:
+                try:
+                    close()
+                except Exception:
+                    pass
+            raise
     else:
         # Single-axis device.
         devs.append(MotionController(dummy, dev_model, man_port))
@@ -202,6 +212,7 @@ class MotionController:
 
         self._homing = False
         self._moving = False
+        self._state_lock = threading.RLock()
 
         # Initializes our motor_ctrl stuff depending on what hardware we're using.
         if self._model == MotionController.SupportedDevices[0]:
@@ -229,9 +240,12 @@ class MotionController:
 
         self._port = man_port
 
-    def all_stop():
-        log.info('Middleware all-stop received.')
-        log.error('All-stop currently not implemented.')
+    def _lock(self):
+        lock = getattr(self, '_state_lock', None)
+        if lock is None:
+            lock = threading.RLock()
+            self._state_lock = lock
+        return lock
 
     # Setters.
     def set_limits(self, max_pos, min_pos):
@@ -244,6 +258,8 @@ class MotionController:
         Returns:
             tuple[float, float]: _description_
         """
+        if not (math.isfinite(max_pos) and math.isfinite(min_pos)) or min_pos > max_pos:
+            raise ValueError(f'Invalid axis limits [{min_pos}, {max_pos}].')
         log.trace('Setting the limits of %s to [%f:%f].'%(self.short_name(), min_pos, max_pos))
 
         self._max_pos = max_pos
@@ -270,8 +286,9 @@ class MotionController:
         """
         log.debug('Attempting to set steps-per-value for %s to %f (is now %f).'%(self.short_name(), steps, self._steps_per_value))
 
-        if steps > -1:
-            self._steps_per_value = steps
+        if not math.isfinite(steps) or steps < 0:
+            raise ValueError(f'Invalid steps-per-value: {steps}')
+        self._steps_per_value = steps
 
         log.debug('Steps-per-value for %s is now %f.'%(self.short_name(), self._steps_per_value))
         return self._steps_per_value
@@ -291,7 +308,7 @@ class MotionController:
         Returns:
             bool: _description_
         """
-        return self.is_dummy
+        return self._is_dummy
     
     def backend(self)->str:
         """Returns the backend of the device.
@@ -310,9 +327,11 @@ class MotionController:
         """
         
         log.trace('Homing %s.'%(self.short_name()))
-        if self._homing:
-            raise Exception("Already homing!")
-        self._homing = True
+        with self._lock():
+            if self._homing or (self._worker is not None and self._worker.is_alive()) or self._moving:
+                raise RuntimeError("Axis is already busy!")
+            self._homing = True
+            self._motion_error = None
         
         if blocking:
             log.info('Starting blocking home.')
@@ -323,8 +342,12 @@ class MotionController:
             log.info('Starting non-blocking home thread.')
             
             self._homing_thread_active = True
-            
-            self._dispatch(self._home)
+            try:
+                self._dispatch(self._home)
+            except Exception:
+                self._homing = False
+                self._homing_thread_active = False
+                raise
             log.info('Non-blocking home thread started.')
 
         log.info('Middleware home() returning.')
@@ -347,7 +370,7 @@ class MotionController:
         """
 
         if self._steps_per_value == 0:
-            position = 0 + self._offset
+            position = 0.0 - self._offset
         else:
             if self._multi_axis:
                 position = (self._motor_ctrl.get_position(self._axis) / self._steps_per_value) - self._offset
@@ -399,17 +422,21 @@ class MotionController:
                              f'[{self._min_pos:f} < {position:f} < {self._max_pos:f}].')
 
     def move_to(self, position, block):
-        # If we are supposedly moving, check if we actually are.
-        if self._moving:
-            if self._multi_axis:
-                self._moving = self._motor_ctrl.is_moving(self._axis)
-            else:
-                self._moving = self._motor_ctrl.is_moving()
+        with self._lock():
+            if self._homing or (self._worker is not None and self._worker.is_alive()):
+                raise RuntimeError("Already moving!")
+            # If we are supposedly moving, check if we actually are.
             if self._moving:
-                # If we're actually still moving...
-                raise Exception("Already moving!")
-        self.validate_target(position)
-        self._moving = True
+                if self._multi_axis:
+                    self._moving = self._motor_ctrl.is_moving(self._axis)
+                else:
+                    self._moving = self._motor_ctrl.is_moving()
+                if self._moving:
+                    # If we're actually still moving...
+                    raise RuntimeError("Already moving!")
+            self.validate_target(position)
+            self._moving = True
+            self._motion_error = None
         log.info('Moving to position:', position, 'with blocking:', block)
 
         if block:
@@ -417,7 +444,11 @@ class MotionController:
             return self._move_to(position)
         else:
             log.info('Non-blocking.')
-            self._dispatch(self._move_to, position)
+            try:
+                self._dispatch(self._move_to, position)
+            except Exception:
+                self._moving = False
+                raise
 
     def _dispatch(self, command, *args):
         def run():
@@ -428,14 +459,20 @@ class MotionController:
                 self._motion_error = str(error) or type(error).__name__
                 log.error(self.short_name(), self._motion_error)
 
-        self._worker = threading.Thread(target=run)
+        self._worker = threading.Thread(target=run, daemon=True)
         self._worker.start()
 
     def _move_to(self, position):
         try:
-            available = (position - self._min_pos) * self._steps_per_value
-            backlash = min(self._max_backlash, available * self._manual_backlash)
-            target = int(position * self._steps_per_value + self._offset * self._steps_per_value)
+            spv = Decimal(str(self._steps_per_value))
+            pos_d = Decimal(str(position))
+            min_d = Decimal(str(self._min_pos))
+            off_d = Decimal(str(self._offset))
+            available = (pos_d - min_d) * spv
+            backlash_raw = min(Decimal(str(self._max_backlash)),
+                               available * Decimal(str(self._manual_backlash)))
+            backlash = max(0, int(backlash_raw.to_integral_value(rounding=ROUND_HALF_UP)))
+            target = int(((pos_d + off_d) * spv).to_integral_value(rounding=ROUND_HALF_UP))
             if self._multi_axis:
                 return self._motor_ctrl.move_to(target, self._axis, backlash)
             return self._motor_ctrl.move_to(target, backlash)
@@ -538,29 +575,18 @@ class Detector:
         return det
 
     def detect(self):
-        if self.detect_delay:
-            time.sleep(self.detect_delay)
+        delay = self.detect_delay
+        if not math.isfinite(delay) or delay < 0:
+            raise ValueError('Invalid detect delay')
+        if delay:
+            time.sleep(delay)
         count = self.per_detection_averages
-        if not isinstance(count, int) or count <= 0:
+        if type(count) is not int or count <= 0:
             raise ValueError('Invalid sample count')
         return math.fsum(self.pa.detect() for _ in range(count)) / count
 
     def is_dummy(self):
         return self._is_dummy
-
-    def set_home_speed_mult(self, speed):
-        log.info(f'Setting home speed multiplier to {speed}.')
-        if self._multi_axis:
-            self._motor_ctrl.set_home_speed_mult(speed, self._axis)
-        else:
-            self._motor_ctrl.set_home_speed_mult(speed)
-
-    def set_move_speed_mult(self, speed):
-        log.info(f'Setting move speed multiplier to {speed}.')
-        if self._multi_axis:
-            self._motor_ctrl.set_move_speed_mult(speed, self._axis)
-        else:
-            self._motor_ctrl.set_move_speed_mult(speed)
 
     def short_name(self):
         return self.pa.short_name()

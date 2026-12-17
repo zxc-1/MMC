@@ -103,9 +103,9 @@ class DriverPort:
                 if key is None or key == code]
         axes = [(code, motor) for code, motor in axes if motor is not None]
         require(axes, "请先分配控制器")
-        self.motion.homing = True
         try:
             self.motion.home(axes)
+            self.motion.homing = True
         finally:
             self.refresh(self.controllers)
         return tuple(code for code, _ in axes)

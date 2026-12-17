@@ -10,6 +10,7 @@ from copy import deepcopy
 from datetime import date
 from threading import Lock, get_ident
 
+from drivers.status_monitor import HANDSHAKE_RE
 from measurement.recipe_scan import RecipePort
 from measurement.method import plan as compile_plan, require, require_verified_record
 from measurement.station_devices import AXES, number, motion_path, _path, validated_steps, apply_shift
@@ -105,12 +106,15 @@ class Bench:
                                                 timeout=2.0 if name=="meter" else .3,
                                                 write_timeout=.3)
                 if name=="meter":
-                    fields=self._exchange(name,b"*IDN?").decode("ascii").strip().split(",")
+                    try:
+                        fields=self._exchange(name,b"*IDN?").decode("ascii").strip().split(",")
+                    except UnicodeDecodeError as exc:
+                        raise ValueError("KI 6485 身份应答编码无效") from exc
                     require(len(fields)>=3 and fields[:3]==[
                         "KEITHLEY INSTRUMENTS INC.","MODEL 6485",p["meter_serial"]
                     ], "KI 6485 型号或序列号不符")
                 else:
-                    require(self._exchange(name,b" ") in (b" v2.55\r\n#\r\n",b" #\r\n"),
+                    require(bool(HANDSHAKE_RE.match(self._exchange(name,b" "))),
                             f"McPherson 设备握手失败 · {name}")
             self._all_idle()
         except Exception:
@@ -173,12 +177,15 @@ class Bench:
         self._reference = None
         self.pos = {}
         errors=[]
+        remaining={}
         while self.ports:
             key,port=self.ports.popitem()
             try:
                 port.close()
             except Exception as exc:
+                remaining[key]=port
                 errors.append(f"{key} {exc}")
+        self.ports.update(remaining)
         if errors:
             raise OSError("关闭串口失败 · "+", ".join(errors))
 
@@ -200,14 +207,20 @@ class Bench:
         # The selected MP 792 axis is never changed during a move. Stop it first,
         # without a preceding select, even after a lost movement acknowledgement.
         name="main" if key=="wave" else "rotation"
-        try:
-            for _ in range(3):
+        errors=[]
+        for _ in range(3):
+            try:
                 self._send(name,b"@",stopping=True)
                 self.ports[name].read(128)
+            except Exception as exc:
+                errors.append(str(exc))
+        try:
             if not all(self._idle(key,stopping=True) for _ in range(2)):
                 raise RuntimeError("控制器仍报告运动")
         except Exception as exc:
-            raise RuntimeError(f"停止未确认 · {key} · {exc}") from exc
+            errors.append(str(exc))
+        if errors:
+            raise RuntimeError(f"停止未确认 · {key} · " + " / ".join(errors))
 
     def _move(self,key,target,delta):
         from middleware import MotionController
@@ -246,8 +259,15 @@ class Bench:
             self._meter(settings)
 
     def _halt_group(self, active):
-        # Issue all stops before waiting for confirmation, including lost move ACKs.
+        # Issue a bare stop to the currently selected rotation axis before switching,
+        # then stop and verify every active axis.
         errors = []
+        if any(key != "wave" for key in active) and "rotation" in self.ports:
+            try:
+                self._send("rotation", b"@", stopping=True)
+                self.ports["rotation"].read(128)
+            except Exception as exc:
+                errors.append(f"rotation · {exc}")
         for _ in range(3):
             for key in reversed(active):
                 try:
