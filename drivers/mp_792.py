@@ -65,6 +65,7 @@ class MP_792(StatusMonitor):
         self.axis_alive = [False] * axes
         self._is_homing = [False] * axes
         self._is_moving_l = [False] * axes
+        self._poll_armed_l = [False] * axes
         self.current_axis = 0
         self._backlash_lock_l = [False] * axes
         self.stop_queued_l = [0] * axes
@@ -112,7 +113,11 @@ class MP_792(StatusMonitor):
             status = self.s.xfer([self.AXES[index], b']'], custom_delay=self.WR_DLY)
             if not status:
                 raise TimeoutError(f"No response from MP 792 axis {index}")
-            self.axis_alive[index] = b'192' not in status
+            if isinstance(status, (bytes, bytearray)) and status.strip() == b'#':
+                self.axis_alive[index] = True
+            else:
+                code = MP_789A_4.parse_limit_status(status)
+                self.axis_alive[index] = (code & MP_789A_4.LIMIT_DISCONNECTED) != MP_789A_4.LIMIT_DISCONNECTED
         if not any(self.axis_alive):
             raise RuntimeError("No active axes on MP 792")
 
@@ -130,7 +135,8 @@ class MP_792(StatusMonitor):
                     continue
 
                 with self._get_state_lock():
-                    moving_indices = [i for i in alive_axes_indices if self._is_moving_l[i]]
+                    armed = getattr(self, '_poll_armed_l', [True] * len(self._is_moving_l))
+                    moving_indices = [i for i in alive_axes_indices if self._is_moving_l[i] and armed[i]]
 
                 if len(moving_indices) > 1:
                     log.error('Multiple axes are moving.')
@@ -142,13 +148,11 @@ class MP_792(StatusMonitor):
                 if len(moving_indices) == 1:
                     moving_axis_index = moving_indices[0]
                     if self._backlash_lock_l[moving_axis_index]:
-                        log.info('Backlash lock is active, but not skipping movement inquiry.')
+                        log.debug('Backlash lock is active, polling movement status.')
 
-                    log.info(f'Checking movement status of axis {moving_axis_index}.')
+                    log.debug(f'Checking movement status of axis {moving_axis_index}.')
                     self._is_moving_l[moving_axis_index] = self._is_moving(moving_axis_index)
-                    log.info(f'Axis {moving_axis_index} is moving? {self._is_moving_l[moving_axis_index]}.')
-                else:
-                    log.info('No axes have been marked or reported as moving. Skipping movement inquiry.')
+                    log.debug(f'Axis {moving_axis_index} is moving? {self._is_moving_l[moving_axis_index]}.')
             except Exception as exc:
                 self._monitor_error = exc
                 log.error('MP 792 movement_status_thread error:', exc)
@@ -164,6 +168,8 @@ class MP_792(StatusMonitor):
                 return False
             self._is_homing[axis] = True
             self._is_moving_l[axis] = True
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = False
             self.stop_queued_l[axis] = 0
 
         deadline = time.monotonic() + self.HOME_TIMEOUT
@@ -179,10 +185,14 @@ class MP_792(StatusMonitor):
             home_cmd = f'M-{spd}'.encode('ascii')
             log.debug(f'Speed is now {spd} and the command is {home_cmd}.')
 
-            self.s.xfer([self.set_axis_cmd(axis), home_cmd], custom_delay=MP_792.WR_DLY)
+            self._is_moving_l[axis] = True
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = True
+            ack = self.s.xfer([self.set_axis_cmd(axis), home_cmd], custom_delay=MP_792.WR_DLY)
+            if not ack:
+                raise TimeoutError(f'MP 792 axis {axis} home command timed out')
 
             start_time = time.monotonic()
-            self._is_moving_l[axis] = True
             while True:
                 self._check_monitor_alive()
                 if self.stop_queued_l[axis]:
@@ -238,6 +248,8 @@ class MP_792(StatusMonitor):
                 self._enact_speed_factor(self._move_speed_mult_l[axis], axis)
             except Exception:
                 pass
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = False
             self._is_moving_l[axis] = False
             self._is_homing[axis] = False
 
@@ -312,8 +324,10 @@ class MP_792(StatusMonitor):
         #     log.info(f'Device is busy: another axis is already homing ({self._is_homing}) or moving ({self._is_moving_l}) or locked for backlash ({self._backlash_lock_l}).')
         #     return True
         
-        status = self.s.xfer([self.set_axis_cmd(axis), b'^'], custom_delay=MP_792.WR_DLY)
-        status = status.decode('utf-8').rstrip()
+        raw = self.s.xfer([self.set_axis_cmd(axis), b'^'], custom_delay=MP_792.WR_DLY)
+        if not raw:
+            raise TimeoutError(f'MP 792 axis {axis} movement status query timed out')
+        status = raw.decode('ascii', errors='replace').rstrip() if isinstance(raw, (bytes, bytearray)) else str(raw).rstrip()
 
         log.debug('792 _status:', status)
         time.sleep(MP_792.WR_DLY)
@@ -385,6 +399,8 @@ class MP_792(StatusMonitor):
                 log.info('Not moving (0 steps).')
                 return
             self._is_moving_l[axis] = True
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = False
 
         try:
             cmd = MP_789A_4.relative_command(steps)
@@ -392,6 +408,8 @@ class MP_792(StatusMonitor):
             log.info('Being told to move %d steps.'%(steps))
 
             lim_pre = self.s.xfer([self.set_axis_cmd(axis), b']'], custom_delay=MP_792.WR_DLY)
+            if not lim_pre:
+                raise TimeoutError(f'MP 792 axis {axis} limit query timed out')
             if isinstance(lim_pre, (bytes, bytearray, str)):
                 status = MP_789A_4.parse_limit_status(lim_pre)
                 if (status & MP_789A_4.LIMIT_DISCONNECTED) == MP_789A_4.LIMIT_DISCONNECTED:
@@ -403,7 +421,11 @@ class MP_792(StatusMonitor):
 
             log.info('Moving...')
             log.debug(cmd)
-            self.s.xfer([self.set_axis_cmd(axis), cmd], custom_delay=MP_792.WR_DLY)
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = True
+            ack = self.s.xfer([self.set_axis_cmd(axis), cmd], custom_delay=MP_792.WR_DLY)
+            if not ack:
+                raise TimeoutError(f'MP 792 axis {axis} move command timed out')
             time.sleep(MP_792.WR_DLY)
 
             deadline = time.monotonic() + self.MOVE_TIMEOUT
@@ -418,7 +440,7 @@ class MP_792(StatusMonitor):
                         pass
                     raise TimeoutError(f'MP 792 axis {axis} movement timed out')
                 log.debug('BLOCKING until movement is completed.')
-                time.sleep(0.5)
+                time.sleep(0.05)
             log.debug('FINISHED BLOCKING because moving is', self._is_moving_l)
             time.sleep(MP_792.WR_DLY)
 
@@ -426,6 +448,8 @@ class MP_792(StatusMonitor):
                 raise InterruptedError('MP 792 stopped')
 
             lim_post = self.s.xfer([self.set_axis_cmd(axis), b']'], custom_delay=MP_792.WR_DLY)
+            if not lim_post:
+                raise TimeoutError(f'MP 792 axis {axis} post-move limit query timed out')
             if isinstance(lim_post, (bytes, bytearray, str)):
                 post_status = MP_789A_4.parse_limit_status(lim_post)
                 if (post_status & MP_789A_4.LIMIT_DISCONNECTED) == MP_789A_4.LIMIT_DISCONNECTED:
@@ -437,6 +461,8 @@ class MP_792(StatusMonitor):
 
             self._position[axis] += steps
         finally:
+            if hasattr(self, '_poll_armed_l'):
+                self._poll_armed_l[axis] = False
             self._is_moving_l[axis] = False
 
     def set_home_speed_mult(self, speed, axis: int):

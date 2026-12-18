@@ -44,7 +44,7 @@ class DataTableWidget(QTableWidget):
         self._refresh.setSingleShot(True)
         self._refresh.timeout.connect(self._flush)
         self.is_result = False
-        self.setHorizontalHeaderLabels(["记录名称", "时间", "起点", "终点", "步长", "点数", "叠加", "状态"])
+        self.setHorizontalHeaderLabels(["记录名称", "采集时间", "起点 (nm)", "终点 (nm)", "步长 (nm)", "点数", "叠加", "状态"])
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.itemSelectionChanged.connect(self.__tableSelectAction)
@@ -74,7 +74,7 @@ class DataTableWidget(QTableWidget):
         self.blockSignals(True)
         try:
             for col in range(8):
-                cell = QTableWidgetItem(f"扫描 {global_scan_id + 1}" if col == 0 else "")
+                cell = QTableWidgetItem(f"扫描 {global_scan_id + 1:02d}" if col == 0 else "")
                 if col or not name_editable or btn_disabled:
                     cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                 cell.setTextAlignment(Qt.AlignCenter)
@@ -163,6 +163,7 @@ class DataTableWidget(QTableWidget):
             values = [xs[0], xs[-1], xs[1]-xs[0] if len(xs)>1 else None] if len(xs) else [None]*3
             self.item(row,5).setText(str(len(xs)))
             wavelength = self.store.metadata[key].get("x_unit") == "nm"
+            self._sync_unit_headers()
             for col, value in enumerate(values, 2):
                 text = "—"
                 if value is not None:
@@ -174,6 +175,22 @@ class DataTableWidget(QTableWidget):
                 self.item(row, col).setText(text)
         self.updatePlots(det_idx)
 
+    def _sync_unit_headers(self):
+        units = {
+            self.store.metadata.get(k, {}).get("x_unit", "nm")
+            for k in self.store.keys
+        }
+        if len(units) == 1:
+            x_unit, = units
+            unit_label = {"nm": "nm", "deg": "°", "mm": "mm", "index": "序号"}.get(x_unit, x_unit)
+            suffix = f" ({unit_label})" if unit_label else ""
+        else:
+            suffix = ""
+        for idx_col, prefix in ((2, "起点"), (3, "终点"), (4, "步长")):
+            h_item = self.horizontalHeaderItem(idx_col)
+            if h_item is not None:
+                h_item.setText(f"{prefix}{suffix}")
+
     def updatePlots(self, det_idx):
         self.curves_changed.emit(det_idx, self.store.curves(), self.is_result)
 
@@ -182,7 +199,8 @@ class DataTableWidget(QTableWidget):
             key = self.store.keys[cell.row()]
             data = self.store.records[key]
             name = cell.text().strip()
-            data["name"] = "" if name == f"扫描 {key[0]+1}" else name
+            default_names = {f"扫描 {key[0] + 1}", f"扫描 {key[0] + 1:02d}"}
+            data["name"] = "" if name in default_names else name
             self.updatePlots(key[1])
 
     def __plotCheckboxCb(self, key, state):
@@ -218,6 +236,7 @@ class DataTableWidget(QTableWidget):
             self.removeRow(row)
             self.store.remove(key)
             self._pending.discard(key)
+            self._sync_unit_headers()
             self.updatePlots(key[1])
 
     def keyPressEvent(self, event):

@@ -16,24 +16,59 @@ from measurement.tasks import StationTasks
 
 class Profiles:
     def __init__(self, host):
+        from utilities_qt import theme
+        from utilities_qt.appearance import action_icon
+        p = theme.palette()
         self.host = host
         self.startup_file = host.recipe_root / "startup-station.json"
         host.connect_devices_thread.SIGNAL_reference.connect(self.verify_start)
         self.selected = None
         self.caption = QLabel()
-        row = QHBoxLayout()
-        host.dmw.layout().insertLayout(host.dmw.layout().count()-2, row)
-        row.addWidget(self.caption, 1)
-        for title, slot in (("载入档案", self.load), ("编辑档案", self.edit),
-                            ("清除选择", self.clear), ("核对 INI", self.compare)):
-            button = QPushButton(title)
-            row.addWidget(button)
-            button.clicked.connect(lambda _, action=slot: self.invoke(action))
-        self.reconnect = QCheckBox("下次自动连接")
+        self.caption.setObjectName("datum")
+
+        dmw = host.dmw
+        cap_col_w = QLabel("机台档案")
+        cap_col_w.setObjectName("fieldCaption")
+        from PyQt5.QtWidgets import QVBoxLayout
+        meta_col = QVBoxLayout()
+        meta_col.setContentsMargins(0, 0, 0, 0)
+        meta_col.setSpacing(2)
+        meta_col.addWidget(cap_col_w)
+        meta_col.addWidget(self.caption)
+
+        self.load_btn = QPushButton("载入档案")
+        self.edit_btn = QPushButton("编辑档案")
+        self.clear_btn = QPushButton("清除选择")
+        self.clear_btn.setObjectName("mutedLink")
+        for btn, icon_n, slot in (
+            (self.load_btn, "folder", self.load),
+            (self.edit_btn, "edit", self.edit),
+            (self.clear_btn, None, self.clear),
+        ):
+            btn.setFixedHeight(34)
+            if icon_n:
+                action_icon(btn, icon_n, p["icon"], 4)
+            btn.clicked.connect(lambda _, action=slot: self.invoke(action))
+
+        if hasattr(dmw, "_profile_row"):
+            dmw._profile_row.addLayout(meta_col, 1)
+            dmw._profile_row.addWidget(self.load_btn)
+            dmw._profile_row.addWidget(self.edit_btn)
+            dmw._profile_row.addWidget(self.clear_btn)
+        else:
+            row = QHBoxLayout()
+            dmw.layout().insertLayout(dmw.layout().count() - 2, row)
+            row.addLayout(meta_col, 1)
+            row.addWidget(self.load_btn)
+            row.addWidget(self.edit_btn)
+            row.addWidget(self.clear_btn)
+
+        self.reconnect = QCheckBox("下次自动连接此机台，启动时仍需确认三轴起点")
         self.reconnect.setChecked(True)
         self.reconnect.setToolTip("仅记住成功连接的已核验机台。每次启动都需人工确认三轴起点。")
         self.reconnect.clicked.connect(lambda checked: None if checked else self.forget())
-        row.addWidget(self.reconnect)
+        if hasattr(dmw, "_reconnect_slot"):
+            dmw._reconnect_slot.addWidget(self.reconnect)
         self.clear()
 
     def startup(self):
@@ -98,18 +133,20 @@ class Profiles:
 
     def clear(self):
         self.selected = None
-        self.caption.setText("手动控制   ·   未选择机台档案")
+        self.caption.setText("未选择档案")
+        from utilities_qt.device_manager import sync_dmw_state
+        sync_dmw_state(self.host)
 
     def load(self):
-        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "Load station profile", "", "JSON (*.json)")
+        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "载入机台档案", "", "机台档案 (*.json)")
         if path:
             self.select(load(Path(path)))
 
     def compare(self):
         from measurement.calibration import read_instrument
-        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "Inspect original configuration", "", "INI (*.ini)")
+        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "核对原始 INI 配置", "", "配置文件 (*.ini)")
         if path:
-            QMessageBox.information(self.host.dmw,"Calibration",read_instrument(Path(path)))
+            QMessageBox.information(self.host.dmw, "INI 配置核对", read_instrument(Path(path)))
 
     def edit(self):
         from utilities_qt.profile_ui import ProfileDialog
@@ -136,7 +173,9 @@ class Profiles:
             port.setCurrentIndex(1 + names.index(profile["ports"][key]))
             model.setCurrentIndex(idx)
         self.selected = deepcopy(profile)
-        self.caption.setText(f"Recipe · {profile['machine']} / {profile['calibration_id']}")
+        self.caption.setText(f"{profile['machine']}   ·   {profile['calibration_id']}")
+        from utilities_qt.device_manager import sync_dmw_state
+        sync_dmw_state(self.host)
 
     def validate_selection(self, detectors, controllers):
         ports = self.selected["ports"]

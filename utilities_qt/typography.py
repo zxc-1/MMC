@@ -9,7 +9,13 @@ from matplotlib import font_manager, rcParams
 from utilities import log
 
 
-FONT_DIR = Path(__file__).resolve().parents[1] / "fonts" / "ui"
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parents[1]
+
+
+FONT_DIR = _resource_root() / "fonts" / "ui"
 FONT_FILES = (
     "Inter-Regular.otf", "Inter-Medium.otf", "Inter-SemiBold.otf", "Inter-Bold.otf",
     "SourceHanSansCN-Regular.otf", "SourceHanSansCN-Medium.otf", "SourceHanSansCN-Bold.otf",
@@ -17,8 +23,9 @@ FONT_FILES = (
 
 
 def _load_fonts():
+    font_dir = _resource_root() / "fonts" / "ui"
     for name in FONT_FILES:
-        path = FONT_DIR / name
+        path = font_dir / name
         font_id = QFontDatabase.addApplicationFont(str(path))
         if font_id < 0:
             log.warn("UI font could not be loaded:", path)
@@ -27,6 +34,7 @@ def _load_fonts():
             font_manager.fontManager.addfont(str(path))
         except (OSError, RuntimeError, ValueError) as error:
             log.warn("Plot font could not be loaded:", path, error)
+    mono_family.cache_clear()
 
 
 def _families():
@@ -72,21 +80,23 @@ def configure(application):
 
 @lru_cache(maxsize=1)
 def mono_family():
-    """Select the cleanest installed monospace face for tabular instrument numerals."""
+    """Select the cleanest tabular numeral face matching the bundled Inter UI design."""
     available = set(QFontDatabase().families())
-    for candidate in ("SF Mono", "JetBrains Mono", "Cascadia Mono", "Consolas", "Menlo", "DejaVu Sans Mono"):
+    for candidate in ("Inter", ".AppleSystemUIFont", "Segoe UI", "SF Mono", "JetBrains Mono", "Consolas", "Menlo", "DejaVu Sans"):
         if candidate in available:
             return candidate
-    return QFontInfo(QFontDatabase.systemFont(QFontDatabase.FixedFont)).family()
+    return QFontInfo(QFontDatabase.systemFont(QFontDatabase.GeneralFont)).family()
 
 
 def font_rule():
     """Override legacy Designer font names within MMC's own window styles."""
     families = QApplication.font().families()
+    family_css = ", ".join('"' + name + '"' for name in families)
     mono = mono_family()
+    mono_css = f'"{mono}", ' + family_css if mono not in families else family_css
     return (
-        'QWidget { font-family: ' + ", ".join('"' + name + '"' for name in families) + '; }\n'
-        f'QLabel[mono="true"] {{ font-family: "{mono}", monospace; }}\n'
+        f"QWidget {{ font-family: {family_css}; }}\n"
+        f'QLabel[mono="true"], QPlainTextEdit[mono="true"] {{ font-family: {mono_css}; }}\n'
     )
 
 

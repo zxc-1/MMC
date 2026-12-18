@@ -6,6 +6,8 @@ from qt_fixture import WindowCase
 
 class WorkspaceFrames(WindowCase):
     def setUp(self):
+        from utilities_qt import theme
+        theme.set_theme(False, persist=False)
         super().setUp()
         self.w = self.boot()
         self.ws = self.w.workspace
@@ -59,7 +61,7 @@ class WorkspaceFrames(WindowCase):
         port = next(iter(device.ports.values()))
         with self.subTest(page="device"):
             self.assertGreater(port.mapTo(self.w, QPoint()).x(), 900)
-            self.assertGreater(device.load_button.mapTo(self.w, QPoint()).y(), 420)
+            self.assertGreater(device.load_button.mapTo(self.w, QPoint()).y(), 250)
 
     def test_chart_gutters_and_tooltip_stay_readable(self):
         canvas = self.w.display.canvas
@@ -111,7 +113,7 @@ class WorkspaceFrames(WindowCase):
     def test_manual_tabs_start_with_data_and_keep_result_and_queue_accessible(self):
         tabs = self.w.table_tabs
         strip = self.ws.record_tabs
-        self.assertEqual(strip.tabText(0), "数据记录")
+        self.assertEqual(strip.tabText(0), "探测器 1")
         self.assertEqual(strip.currentIndex(), 0)
         strip.setCurrentIndex(1)
         self.assertEqual(tabs.currentIndex(), 0)
@@ -130,7 +132,7 @@ class WorkspaceFrames(WindowCase):
         self.ws.show_page(1)
         self.app.processEvents()
         page = self.ws.extra[1]
-        self.assertAlmostEqual(page.status.width(), 110, delta=2)
+        self.assertEqual(page.status.width(), page.search.width())
         from PyQt5.QtWidgets import QStyle, QStyleOptionComboBox
         for box in (page.status, self.ws.pol, self.ws.band, self.ws.state_filter):
             style = QStyleOptionComboBox()
@@ -235,7 +237,8 @@ class WorkspaceFrames(WindowCase):
         self.assertGreaterEqual(status.width(), status.fontMetrics().horizontalAdvance(status.text()))
 
     def test_panels_remain_registered_when_changing_pages(self):
-        first_box = None
+        wb_box = None
+        subpage_box = None
         for i in (0, 1, 2, 3, 0):
             self.ws.show_page(i)
             self.app.processEvents()
@@ -245,19 +248,29 @@ class WorkspaceFrames(WindowCase):
                 self.assertTrue(side.isVisible())
                 pos = side.mapTo(self.w, QPoint())
                 box = (pos.x(), pos.y(), side.width(), side.height())
-                if first_box is None:
-                    first_box = box
-                    self.assertAlmostEqual(pos.x(), 76, delta=2)
+                if i == 0:
+                    self.assertAlmostEqual(pos.x(), 1152, delta=2)
+                    self.assertAlmostEqual(side.width(), 356, delta=2)
+                    if wb_box is None:
+                        wb_box = box
+                    else:
+                        for actual, expected in zip(box, wb_box):
+                            self.assertAlmostEqual(actual, expected, delta=2)
                 else:
-                    for actual, expected in zip(box, first_box):
-                        self.assertAlmostEqual(actual, expected, delta=2)
+                    self.assertAlmostEqual(pos.x(), 28, delta=2)
+                    self.assertAlmostEqual(side.width(), 334, delta=2)
+                    if subpage_box is None:
+                        subpage_box = box
+                    else:
+                        for actual, expected in zip(box, subpage_box):
+                            self.assertAlmostEqual(actual, expected, delta=2)
 
     def test_chart_and_actions_are_not_squeezed_by_hidden_controls(self):
         self.assertGreaterEqual(self.w.begin_scan_button.height(), 36)
         self.assertGreaterEqual(self.w.start_set_spinbox.height(), 34)
         stats = self.w.findChild(QFrame, "statistics")
-        self.assertGreaterEqual(stats.height(), 64)
-        self.assertLessEqual(stats.height(), 84)
+        self.assertGreaterEqual(stats.height(), 78)
+        self.assertLessEqual(stats.height(), 106)
         self.assertGreater(self.ws.area.records.mapTo(self.w, QPoint()).y(), 540)
         self.w.resize(1280, 720)
         self.app.processEvents()
@@ -273,15 +286,21 @@ class WorkspaceFrames(WindowCase):
         r.pick.setCurrentIndex(1)
         self.app.processEvents()
         self.assertEqual(r.plan.rowCount(), 18)
-        self.assertEqual(r.plan.verticalScrollBar().maximum(), 0)
+        self.assertEqual(r.plan.verticalScrollMode(), r.plan.ScrollPerPixel)
         self.assertGreaterEqual(r.plan.rowHeight(0), 38)
         self.assertEqual(r.plan.item(0, 2).text(), "S")
         self.assertEqual(r.plan.item(9, 2).text(), "P")
-        badge = r.plan.visualItemRect(r.plan.item(0, 2))
-        cell = r.plan.viewport().grab(badge).toImage()
-        sample = cell.pixelColor(badge.width() // 2 - 8, badge.height() // 2)
-        self.assertGreater(sample.blue(), sample.red())
+        pol_rect = r.plan.visualItemRect(r.plan.item(0, 2))
+        pol_img = r.plan.viewport().grab(pol_rect).toImage()
+        pol_ink = sum(pol_img.pixelColor(x, y).red() < 120 for y in range(pol_img.height())
+                      for x in range(pol_img.width()))
+        self.assertGreater(pol_ink, 6)
+        self.assertTrue(r.plan.viewport().rect().contains(r.plan.visualItemRect(r.plan.item(13, 2))))
+        r.plan.scrollToBottom()
+        self.app.processEvents()
         self.assertTrue(r.plan.viewport().rect().contains(r.plan.visualItemRect(r.plan.item(17, 2))))
+        r.plan.scrollToTop()
+        self.app.processEvents()
         r.start.click()
         r.confirm.click()
         self.await_render(r, lambda: bool(r.plot.pts))
@@ -291,9 +310,14 @@ class WorkspaceFrames(WindowCase):
         self.assertEqual(r.steps.currentRow(), r.session.run["cursor"])
         self.assertGreaterEqual(r.steps.rowHeight(0), 38)
         self.assertEqual(r.steps.item(r.steps.currentRow(), 7).text(), "采集中")
-        badge = self.ws.plan_count
-        self.assertEqual(badge.text(), "18")
-        image = badge.grab().toImage()
+        status_rect = r.steps.visualItemRect(r.steps.item(r.steps.currentRow(), 7))
+        status_cell = r.steps.viewport().grab(status_rect).toImage()
+        sample = status_cell.pixelColor(24, status_rect.height() // 2)
+        self.assertGreater(sample.blue(), sample.red())
+        self.assertEqual(self.ws.plan_count.text(), "18")
+        pill = self.ws.setup_plan_pill
+        self.assertIn("18", pill.text())
+        image = pill.grab().toImage()
         ink = sum(image.pixelColor(x, y).red() < 155 for y in range(image.height())
                   for x in range(image.width()))
         self.assertGreater(ink, 12, "the scan count must be readable inside its badge")

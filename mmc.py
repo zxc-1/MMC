@@ -291,13 +291,19 @@ class MMC_Main(QMainWindow, ScanEvents):
                 event.ignore()
                 self.QMessageBoxCritical("断开设备失败", str(exc))
             else:
-                self.pulse_timer.stop()
+                if getattr(self, "pulse_timer", None) is not None:
+                    self.pulse_timer.stop()
+                if getattr(self, "device_timer", None) is not None:
+                    self.device_timer.stop()
                 if getattr(self, "scan_remaining_timer", None) is not None:
                     self.scan_remaining_timer.stop()
                 if getattr(self, "recipe", None) is not None:
                     self.recipe.timer.stop()
                     if hasattr(self.recipe, "workspace"):
                         self.recipe.workspace.clock.stop()
+                        dev_page = self.recipe.workspace.extra.get(3)
+                        if dev_page is not None and hasattr(dev_page, "wave"):
+                            dev_page.wave.timer.stop()
                 if getattr(self, "station_controls", None) is not None:
                     self.station_controls.timer.stop()
 
@@ -321,6 +327,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             for i, combo in enumerate(self.controller_rows.ports):
                 combo.setCurrentIndex(i+1+self.num_detectors)
                 self.controller_rows.models[i].setCurrentIndex(1 if i == 0 else 2)
+        device_manager.sync_dmw_state(self)
 
     def connect_devices(self, *, automatic=False):
         device_manager.connect_devices(self, automatic=automatic)
@@ -330,6 +337,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             self.connect_devices_thread.cancel()
             self.dmw.cancel_button.setEnabled(False)
             self._connect_devices_status("Cancelling after the current device operation…")
+            device_manager.sync_dmw_state(self)
 
     def _connect_devices(self, connection):
         if connection is not self.runtime.link.pending:
@@ -349,8 +357,15 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.mtn_ctrls = connection.axes
         self.dmw.cancel_button.setEnabled(False)
         self.dmw.acc_button.setEnabled(True)
+        self.dmw.dum_checkbox.setEnabled(True)
+        if getattr(self, "anim", None) is not None:
+            self.anim.stop()
+        self.dmw.loading_bar.setValue(0)
+        self.dmw.current_loading_status.setText("")
         self.anim_dmw_load_spinner.stop()
+        self.dmw.load_spinner.hide()
         self.device_timer.stop()
+        device_manager.sync_dmw_state(self)
         self._show_main_gui(connection.dummy)
 
     def _connect_devices_failure_cleanup(self, connection=None):
@@ -360,16 +375,21 @@ class MMC_Main(QMainWindow, ScanEvents):
         if (not self.discovery_error and not mw.ports_finder.apt_error
                 and not self.dmw.dum_checkbox.isChecked()):
             self.device_timer.start(10000)
-        self._connect_devices_progress_anim(0)
+        if getattr(self, "anim", None) is not None:
+            self.anim.stop()
+        self.dmw.loading_bar.setValue(0)
         self.dmw.cancel_button.setEnabled(False)
         self.dmw.acc_button.setEnabled(True)
         self.anim_dmw_load_spinner.stop()
         self.dmw.load_spinner.hide()
+        device_manager.sync_dmw_state(self)
 
     def _connect_devices_status(self, message):
         self.dmw.current_loading_status.setText(message)
 
     def _connect_devices_progress_anim(self, value):
+        if getattr(self, "anim", None) is not None:
+            self.anim.stop()
         self.anim = QPropertyAnimation(
             targetObject=self.dmw.loading_bar, propertyName=b"value")
         self.anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -429,7 +449,10 @@ class MMC_Main(QMainWindow, ScanEvents):
             'Save Configuration', 'Save current configuration? This will override the configuration saved from the previous exit.')
 
         if answer == QMessageBox.Yes:
-            self.save_config(os.path.join(self.settings_dir, 'config.ini'))
+            try:
+                self.save_config(os.path.join(self.settings_dir, 'config.ini'))
+            except Exception as error:
+                self.QMessageBoxWarning("保存配置失败", str(error))
 
     def save_config(self, path: str):
         from utilities_qt.configuration import save
@@ -711,25 +734,34 @@ class MMC_Main(QMainWindow, ScanEvents):
             self.QMessageBoxCritical("Configuration", str(exc))
 
     def QMessageBoxYNC(self, title: str, msg: str):
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         self.application.setQuitOnLastWindowClosed(False)
         log.info('QMessageBoxYNC:', title, msg)
         try:
-            msgbox = QMessageBox()
+            msgbox = QMessageBox(self)
+            msgbox.setStyleSheet(font_rule() + theme.qss_dialog())
             msgbox.setWindowTitle(title)
             msgbox.setText(msg)
-            save_button = msgbox.addButton(
-                QPushButton('Save'), QMessageBox.YesRole)
-            msgbox.addButton(QPushButton("Don't Save"), QMessageBox.NoRole)
-            msgbox.addButton(QPushButton('Cancel'), QMessageBox.RejectRole)
+            save_btn = QPushButton('保存')
+            save_btn.setObjectName('primary')
+            save_button = msgbox.addButton(save_btn, QMessageBox.YesRole)
+            msgbox.addButton(QPushButton('不保存'), QMessageBox.NoRole)
+            msgbox.addButton(QPushButton('取消'), QMessageBox.RejectRole)
             msgbox.setDefaultButton(save_button)
             return msgbox.exec()
         finally:
             self.application.setQuitOnLastWindowClosed(True)
 
+    def _dialog_parent(self):
+        if not getattr(self, "main_gui_booted", False) and getattr(self, "dmw", None) is not None:
+            return self.dmw
+        return self
+
     def QMessageBoxQuestion(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
         log.info('QMessageBoxInformation:', title, msg)
-        retval = QMessageBox.question(self, title, msg,
+        retval = QMessageBox.question(self._dialog_parent(), title, msg,
                                       QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No,
                                       QtWidgets.QMessageBox.No)
         self.application.setQuitOnLastWindowClosed(True)
@@ -738,21 +770,21 @@ class MMC_Main(QMainWindow, ScanEvents):
     def QMessageBoxInformation(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
         log.info('QMessageBoxInformation:', title, msg)
-        retval = QMessageBox.information(self, title, msg)
+        retval = QMessageBox.information(self._dialog_parent(), title, msg)
         self.application.setQuitOnLastWindowClosed(True)
         return retval
 
     def QMessageBoxWarning(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
         log.warn('QMessageBoxWarning:', title, msg)
-        retval = QMessageBox.warning(self, title, msg)
+        retval = QMessageBox.warning(self._dialog_parent(), title, msg)
         self.application.setQuitOnLastWindowClosed(True)
         return retval
 
     def QMessageBoxCritical(self, title: str, msg: str):
         self.application.setQuitOnLastWindowClosed(False)
         log.error('QMessageBoxCritical:', title, msg)
-        retval = QMessageBox.critical(self, title, msg)
+        retval = QMessageBox.critical(self._dialog_parent(), title, msg)
         self.application.setQuitOnLastWindowClosed(True)
         return retval
 
@@ -787,6 +819,8 @@ def main():
             del window
         return code
     finally:
+        if lock.isLocked():
+            lock.unlock()
         log.finish()
 
 

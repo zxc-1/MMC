@@ -15,7 +15,8 @@ from measurement.method import ROLES, grid, now, require, save
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def validate(row, pts):

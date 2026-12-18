@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import configparser as confp
 import datetime as dt
+import math
 import os
 import tempfile
 
@@ -374,7 +375,21 @@ def save_config(
     return True
 
 
-def load_config(path: str, is_import: bool) -> dict:
+def _finite_float(raw, default: float, label: str = "") -> float:
+    try:
+        val = float(raw)
+        if math.isfinite(val):
+            return val
+    except Exception as exc:
+        if label:
+            log.error(f"Invalid {label}: {exc}")
+        return default
+    if label:
+        log.error(f"Non-finite {label}: {raw!r}")
+    return default
+
+
+def load_config(path: str, is_import: bool = False) -> dict:
     log.info('Beginning load for %s.' % (path,))
 
     if not is_import:
@@ -406,21 +421,16 @@ def load_config(path: str, is_import: bool) -> dict:
     autosave_data = True
     data_save_directory = './data/'
 
-    try:
-        current_grating_density = float(config['INSTRUMENT']['gratingDensity'])
-    except Exception as e:
-        log.error('Invalid grating density, %s' % (e,))
+    current_grating_density = _finite_float(config['INSTRUMENT'].get('gratingDensity', 1200.0), 1200.0, 'grating density')
     if current_grating_density < 0:
         log.error('Invalid grating density %f' % (current_grating_density,))
         current_grating_density = 0.0
 
-    try:
-        zero_ofst = float(config['INSTRUMENT']['zeroOffset'])
-    except Exception as e:
-        log.error('Invalid incidence angle, %s' % (e,))
-
-    max_pos = float(config['INSTRUMENT']['maxPosition'])
-    min_pos = float(config['INSTRUMENT']['minPosition'])
+    zero_ofst = _finite_float(config['INSTRUMENT'].get('zeroOffset', 1.0), 1.0, 'zero offset')
+    max_pos = _finite_float(config['INSTRUMENT']['maxPosition'], 600.0, 'maxPosition')
+    min_pos = _finite_float(config['INSTRUMENT']['minPosition'], -40.0, 'minPosition')
+    if min_pos >= max_pos:
+        max_pos, min_pos = 600.0, -40.0
 
     try:
         mes_sign = int(config['INTERFACE']['measurementSign'])
@@ -431,17 +441,18 @@ def load_config(path: str, is_import: bool) -> dict:
         log.error('Invalid measurement sign, %s' % (mes_sign,))
         mes_sign = 1
 
+    from instruments.mcpherson import McPherson
     try:
         model_index = int(config['INSTRUMENT']['modelIndex'])
     except Exception as e:
         log.error('Invalid model index, %s' % (e,))
         model_index = 0
-    if model_index < 0:
+    if model_index < 0 or model_index >= len(McPherson.MONO_MODELS):
         log.error('Invalid model index, %s' % (model_index,))
         model_index = 0
 
     try:
-        autosave_data = (config['INTERFACE']['autosaveData'] == 'True')
+        autosave_data = str(config['INTERFACE']['autosaveData']).strip().lower() in ('true', '1', 'yes')
     except Exception as e:
         log.error('Invalid auto-save data boolean, %s' % (e,))
 
@@ -466,36 +477,38 @@ def load_config(path: str, is_import: bool) -> dict:
 
     num_axes = int(config['CONNECTIONS']['numAxes'])
 
-    fw_max_pos = float(config['AXIS LIMITS']['fwMax'])
-    fw_min_pos = float(config['AXIS LIMITS']['fwMin'])
-    smr_max_pos = float(config['AXIS LIMITS']['smrMax'])
-    smr_min_pos = float(config['AXIS LIMITS']['smrMin'])
-    sma_max_pos = float(config['AXIS LIMITS']['smaMax'])
-    sma_min_pos = float(config['AXIS LIMITS']['smaMin'])
-    smt_max_pos = float(config['AXIS LIMITS']['smtMax'])
-    smt_min_pos = float(config['AXIS LIMITS']['smtMin'])
-    dr_max_pos = float(config['AXIS LIMITS']['drMax'])
-    dr_min_pos = float(config['AXIS LIMITS']['drMin'])
+    fw_max_pos = _finite_float(config['AXIS LIMITS']['fwMax'], 9999.0, 'fwMax')
+    fw_min_pos = _finite_float(config['AXIS LIMITS']['fwMin'], -9999.0, 'fwMin')
+    smr_max_pos = _finite_float(config['AXIS LIMITS']['smrMax'], 9999.0, 'smrMax')
+    smr_min_pos = _finite_float(config['AXIS LIMITS']['smrMin'], -9999.0, 'smrMin')
+    sma_max_pos = _finite_float(config['AXIS LIMITS']['smaMax'], 9999.0, 'smaMax')
+    sma_min_pos = _finite_float(config['AXIS LIMITS']['smaMin'], -9999.0, 'smaMin')
+    smt_max_pos = _finite_float(config['AXIS LIMITS']['smtMax'], 9999.0, 'smtMax')
+    smt_min_pos = _finite_float(config['AXIS LIMITS']['smtMin'], -9999.0, 'smtMin')
+    dr_max_pos = _finite_float(config['AXIS LIMITS']['drMax'], 9999.0, 'drMax')
+    dr_min_pos = _finite_float(config['AXIS LIMITS']['drMin'], -9999.0, 'drMin')
 
-    fw_offset = float(config['OFFSETS']['fwOffset'])
-    st_offset = float(config['OFFSETS']['stOffset'])
-    sr_offset = float(config['OFFSETS']['srOffset'])
-    sa_offset = float(config['OFFSETS']['saOffset'])
-    dr_offset = float(config['OFFSETS']['drOffset'])
+    fw_offset = _finite_float(config['OFFSETS']['fwOffset'], 0.0, 'fwOffset')
+    st_offset = _finite_float(config['OFFSETS']['stOffset'], 0.0, 'stOffset')
+    sr_offset = _finite_float(config['OFFSETS']['srOffset'], 0.0, 'srOffset')
+    sa_offset = _finite_float(config['OFFSETS']['saOffset'], 0.0, 'saOffset')
+    dr_offset = _finite_float(config['OFFSETS']['drOffset'], 0.0, 'drOffset')
     log.debug('dr_offset:', dr_offset)
 
-    md_sp = float(config['STEP CONVERSIONS']['mdSp'])
-    fw_sp = float(config['STEP CONVERSIONS']['fwSp'])
-    sr_sp = float(config['STEP CONVERSIONS']['srSp'])
-    sa_sp = float(config['STEP CONVERSIONS']['saSp'])
-    st_sp = float(config['STEP CONVERSIONS']['stSp'])
-    dr_sp = float(config['STEP CONVERSIONS']['drSp'])
+    md_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['mdSp'], 0.0, 'mdSp'))
+    fw_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['fwSp'], 0.0, 'fwSp'))
+    sr_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['srSp'], 0.0, 'srSp'))
+    sa_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['saSp'], 0.0, 'saSp'))
+    st_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['stSp'], 0.0, 'stSp'))
+    dr_sp = max(0.0, _finite_float(config['STEP CONVERSIONS']['drSp'], 0.0, 'drSp'))
 
-    home_mults = list(map(float, config['HOME MULTIPLIERS']['homeMults'].split()))
-    move_mults = list(map(float, config['MOVE MULTIPLIERS']['moveMults'].split()))
+    home_mults = [_finite_float(v, 1.0, 'homeMult') for v in config['HOME MULTIPLIERS']['homeMults'].split()]
+    move_mults = [_finite_float(v, 1.0, 'moveMult') for v in config['MOVE MULTIPLIERS']['moveMults'].split()]
 
     try:
         simulation_offset = config.getfloat("INSTRUMENT", "simulationOffset", fallback=None)
+        if simulation_offset is not None and not math.isfinite(simulation_offset):
+            simulation_offset = None
     except ValueError:
         simulation_offset = None
 

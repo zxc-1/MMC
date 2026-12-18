@@ -15,6 +15,9 @@ from utilities_qt.report_export import ReportExport
 from measurement.quality import summary
 
 class RecipeControls(QGroupBox):
+    IDLE_TIMER_MS = 250
+    ACTIVE_TIMER_MS = 50
+
     def __init__(self, view, root, runtime):
         self.preview_valid = False
         super().__init__("Recipe / Run", view.parent)
@@ -58,9 +61,15 @@ class RecipeControls(QGroupBox):
         self.reset()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.on_timer)
-        self.timer.start(50)
+        self.timer.start(self.IDLE_TIMER_MS)
 
     def on_timer(self):
+        want = self.ACTIVE_TIMER_MS if self.session is not None else self.IDLE_TIMER_MS
+        if self.timer.interval() != want:
+            self.timer.setInterval(want)
+        if self.session is None:
+            self.tick()
+            return
         self.guard(self.tick)
 
     def setup_appearance(self):
@@ -123,6 +132,7 @@ class RecipeControls(QGroupBox):
     def guard(self,func):
         timer = getattr(self, "timer", None)
         was_active = bool(timer and timer.isActive())
+        prev_interval = timer.interval() if was_active else self.IDLE_TIMER_MS
         if was_active:
             timer.stop()
         try:
@@ -135,7 +145,7 @@ class RecipeControls(QGroupBox):
         finally:
             if was_active and timer is not None:
                 try:
-                    timer.start(50)
+                    timer.start(self.ACTIVE_TIMER_MS if self.session is not None else prev_interval)
                 except RuntimeError:
                     pass
 
@@ -157,8 +167,9 @@ class RecipeControls(QGroupBox):
         self.mode.setCurrentIndex(0 if self.view.simulated else 1)
         self.mode.setEnabled(False)
         self.sample, self.sizebox, self.operator, self.batch, self.machine = [QLineEdit() for _ in range(5)]
-        self.sample.setPlaceholderText("样品编号或样品名")
+        self.sample.setPlaceholderText("输入编号或样品名")
         self.sizebox.setPlaceholderText("例如 2 inch")
+        self.operator.setPlaceholderText("填写姓名")
         self.batch.setPlaceholderText("选填")
         self.pick = QComboBox()
         self.pick.setMinimumContentsLength(10)
@@ -370,7 +381,7 @@ class RecipeControls(QGroupBox):
         self.machine.setReadOnly(True)
         self.machine.setText((self.station.profile or {}).get("machine","") if m else "SIM")
         self.pick.clear()
-        self.pick.addItem("请选择本次配方",None)
+        self.pick.addItem("请选择配方",None)
         for i,e in enumerate(self.lib.items):
             if (e['status']=='published' and not (m and e.get("demo"))
                     and self.lib.plan_size(i)):
@@ -406,7 +417,7 @@ class RecipeControls(QGroupBox):
             self.start.setEnabled(False)
             return
         self.preview_valid = bool(rows)
-        self.summary.setText(f"共 {len(rows)} 条扫描    /    {sum(r['count'] for r in rows):,} 个采集点    ·    核对 {checks} 次" if rows else "")
+        self.summary.setText(f"{sum(r['count'] for r in rows):,} 个点   ·   {checks} 次人工核对" if rows else "")
         self.summary.setWordWrap(True)
         self.ready()
 
@@ -418,18 +429,21 @@ class RecipeControls(QGroupBox):
         elif live and self.station.locked:
             hint = "停止后须核实位置并重新连接"
         elif live and available and not self.station.calibration:
-            hint = "待校准    ·    请前往「设备与校准」进行波长校准"
+            hint = "请先在「设备与校准」完成波长校准。"
         elif live and available:
             hint = self.station.profile['machine']+"   ·   波长已校准"
         elif live:
             hint = "请在设备管理器中载入已验收的机台档案"
         else:
-            hint = "模拟采集    ·    无实机操作"
-        self.desc.setText(hint)
+            hint = "模拟采集期间不会连接实机。"
+        if self.desc.text() != hint:
+            self.desc.setText(hint)
         valid = self.workflow.available(live)
-        self.start.setEnabled(valid and self.preview_valid and not self.session and not self.busy()
-                              and self.pick.currentData() is not None and
-                              all(w.text().strip() for w in (self.sample,self.operator,self.sizebox,self.machine)))
+        can_start = bool(valid and self.preview_valid and not self.session and not self.busy()
+                         and self.pick.currentData() is not None and
+                         all(w.text().strip() for w in (self.sample,self.operator,self.sizebox,self.machine)))
+        if self.start.isEnabled() != can_start:
+            self.start.setEnabled(can_start)
 
     def launch(self):
         self.ready()

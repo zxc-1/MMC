@@ -57,7 +57,12 @@ def _stderr_print(*parts):
 
 
 def _find_log_cfg():
-    candidates = [Path('log.cfg'), Path(__file__).resolve().parents[1] / 'log.cfg']
+    candidates = [Path('log.cfg')]
+    if getattr(sys, 'frozen', False):
+        if hasattr(sys, '_MEIPASS'):
+            candidates.append(Path(sys._MEIPASS) / 'log.cfg')
+        candidates.append(Path(sys.executable).resolve().parent / 'log.cfg')
+    candidates.append(Path(__file__).resolve().parents[1] / 'log.cfg')
     for candidate in candidates:
         if candidate.is_file():
             return candidate

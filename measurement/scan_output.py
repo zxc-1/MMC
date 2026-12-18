@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from utilities import version
 from measurement.calibration_trace import csv_line
-from utilities.scan_files import publish_csv
+from utilities.scan_files import _publish_exclusive, publish_csv
 
 
 def filename(metadata, detector):
@@ -50,16 +50,8 @@ def export_trace(destination, metadata, detector, xs, ys, *, simulated=False, re
 
 
 def publish_new(source, target):
-    """Publish without replacing any pre-existing acquisition."""
-    if os.name == "nt":
-        source.rename(target)
-    else:
-        os.link(source, target)
-        try:
-            source.unlink()
-        except OSError:
-            target.unlink()
-            raise
+    """Publish without replacing any pre-existing acquisition, falling back on exFAT/SMB."""
+    _publish_exclusive(Path(source), Path(target))
 
 
 class ScanOutput:

@@ -10,6 +10,8 @@ from utilities_qt.spectrum import Spectrum
 
 class SpectrumTests(TestCase):
     def setUp(self):
+        from utilities_qt import theme
+        theme.set_theme(False, persist=False)
         self.canvas = FigureCanvasAgg(Figure(figsize=(8, 3), dpi=100))
         self.axes = self.canvas.axes = self.canvas.figure.subplots()
         self.axes.set_xlabel("Wavelength (nm)")
@@ -29,7 +31,7 @@ class SpectrumTests(TestCase):
         np.testing.assert_array_equal(line.get_ydata(), [16, 19, 17])
         self.assertEqual(self.axes.dataLim.bounds, bounds)
         self.assertEqual(len(self.axes.images), 1)
-        self.assertEqual(line.get_color(), "#2166ff")
+        self.assertEqual(line.get_color(), "#235FF5")
         self.assertEqual(self.axes.get_xlabel(), "Wavelength (nm)")
 
     def test_hover_uses_nearest_actual_measurement_and_ignores_gaps(self):
@@ -52,7 +54,7 @@ class SpectrumTests(TestCase):
         s = Spectrum(self.canvas)
         self.axes.plot([130, 131, 132], [61, 62, 63])
         s.refresh()
-        self.assertEqual(self.axes.lines[0].get_color(), "#008a89")
+        self.assertEqual(self.axes.lines[0].get_color(), "#235FF5")
         s.select(1)
         self.assertEqual(s.tooltip.xy, (131, 62))
         self.assertIn("62.00 %", s.tooltip.get_text())

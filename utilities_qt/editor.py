@@ -15,6 +15,7 @@ from measurement.method import plan
 
 ROLES = {"Z": "入射光", "F": "反射光", "B": "背景光"}
 ORDER = {"angle": "角度", "pol": "偏振", "band": "波段", "role": "光路"}
+ORDER_EMBEDDED = {"angle": "测试角度", "pol": "偏振", "band": "波段", "role": "光路"}
 
 
 def _numeric(text, label, *, integer=False):
@@ -47,15 +48,26 @@ def _heading(text):
 
 class Rows(QWidget):
     """Editable numeric/text rows, in the order entered by the operator."""
-    def __init__(self, title, headers, initial):
+    def __init__(self, title, headers, initial, *, unit_hint="", dark_heading=False):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         actions = QHBoxLayout()
-        actions.addWidget(_heading(title))
+        if dark_heading:
+            h_lbl = QLabel(title)
+            h_lbl.setObjectName("heading")
+            actions.addWidget(h_lbl)
+        else:
+            actions.addWidget(_heading(title))
         actions.addStretch()
+        if unit_hint:
+            u_lbl = QLabel(unit_hint)
+            u_lbl.setObjectName("hint")
+            actions.addWidget(u_lbl)
+            actions.addSpacing(8)
         layout.addLayout(actions)
         self.table = QTableWidget(0, len(headers))
+        self.table.setWordWrap(False)
         self.table.setAccessibleName(title)
         self.table.setHorizontalHeaderLabels(headers)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
@@ -153,7 +165,7 @@ class RecipeEditor(QDialog):
             self.verified.setChecked(recipe.get("record_verified") is True)
             self.verified.setToolTip("未注明步长时默认 1 nm，滤光片按波段匹配。请按现场条件核对。")
             if embedded:
-                self.basic.addWidget(self.verified, 5, 0, 1, 6)
+                self.basic.addWidget(self.verified, 6, 0, 1, 6)
                 self.bands.changed.connect(lambda: self.verified.setChecked(False))
             else:
                 layout.addWidget(self.verified)
@@ -161,16 +173,38 @@ class RecipeEditor(QDialog):
 
         review = QWidget()
         content = QVBoxLayout(review)
-        self.summary = _heading("")
-        content.addWidget(self.summary)
+        if embedded:
+            content.setContentsMargins(0, 0, 0, 0)
+            content.setSpacing(0)
+            head_wrap = QHBoxLayout()
+            head_wrap.setContentsMargins(24, 14, 24, 12)
+            self.summary = QLabel("")
+            self.summary.setObjectName("datum")
+            hint_order = QLabel("按实际执行顺序排列")
+            hint_order.setObjectName("hint")
+            head_wrap.addWidget(self.summary)
+            head_wrap.addStretch()
+            head_wrap.addWidget(hint_order)
+            content.addLayout(head_wrap)
+        else:
+            self.summary = _heading("")
+            content.addWidget(self.summary)
         self.preview = QTableWidget(0, 8)
+        self.preview.setWordWrap(False)
         self.preview.setHorizontalHeaderLabels([
             "轮次", "角度", "偏振", "波段 (nm)", "光路", "点数", "滤片", "装样状态"])
         self.preview.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.preview.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.preview.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.preview.horizontalHeader().setStretchLastSection(True)
-        content.addWidget(self.preview)
+        self.preview.setShowGrid(False)
+        self.preview.verticalHeader().setVisible(False)
+        self.preview.verticalHeader().setDefaultSectionSize(42)
+        if embedded:
+            from utilities_qt.widgets import ColumnLayout
+            ColumnLayout(self.preview, (0, 100, 210, 305, 470, 610, 725, 860))
+        else:
+            self.preview.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+            self.preview.horizontalHeader().setStretchLastSection(True)
+        content.addWidget(self.preview, 1)
         self.tabs.addTab(review, "扫描预览")
         self.tabs.currentChanged.connect(self._preview)
 
@@ -242,7 +276,7 @@ class RecipeEditor(QDialog):
     def _options(self, recipe):
         page = self._page("顺序与采集")
         page.addWidget(_heading("测量顺序"), 0, 0, 1, 4)
-        self.order = _sequence(ORDER, recipe["order"])
+        self.order = _sequence(ORDER_EMBEDDED if self.embedded else ORDER, recipe["order"])
         self.pols = _sequence({"S": "S", "P": "P"}, recipe["pols"])
         self.roles = _sequence(ROLES, recipe["roles"])
         page.addWidget(QLabel("外层至内层"), 1, 0)
@@ -322,11 +356,14 @@ class RecipeEditor(QDialog):
             return
         self.error.clear()
         points = sum(item["count"] for item in scans)
-        self.summary.setText(f"{len(scans):,} 条扫描     /     {points:,} 个原始点")
+        sep = "   ·   " if self.embedded else "     /     "
+        self.summary.setText(f"{len(scans):,} 条扫描{sep}{points:,} 个原始点")
         self.preview.horizontalHeaderItem(0).setText("轮次 / 来源" if self.record else "轮次")
         self.preview.setRowCount(len(scans))
         for row, item in enumerate(scans):
-            cells = (str(item["repeat"]), f'{item["angle"]:g}°', item["pol"],
+            rep_s = f"{item['repeat']:02d}" if self.embedded else str(item["repeat"])
+            ang_s = f"{item['angle']:.1f}°" if (self.embedded and isinstance(item["angle"], (int, float))) else f'{item["angle"]:g}°'
+            cells = (rep_s, ang_s, item["pol"],
                      f'{item["start"]:g} – {item["stop"]:g}', ROLES[item["role"]],
                      str(item["count"]), item["filter"], item["placement"])
             if self.record:
@@ -337,6 +374,6 @@ class RecipeEditor(QDialog):
             for col, text in enumerate(cells):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip(text)
-                cell.setTextAlignment(Qt.AlignCenter)
+                cell.setTextAlignment((Qt.AlignLeft if self.embedded else Qt.AlignHCenter) | Qt.AlignVCenter)
                 self.preview.setItem(row, col, cell)
         self.preview.scrollToTop()

@@ -2,6 +2,7 @@
 from measurement.method import load, now, plan, require, save
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import os
 import shutil
 from measurement.runner import Session, digest
 from measurement import reporting
@@ -167,8 +168,16 @@ def _load_history_entry(p: Path):
 def history_entries(root, query=""):
     """Read each summary once (cached by mtime+size), retaining invalid rows for diagnosis."""
     key = query.strip().casefold()
-    paths = list(root.glob('*/run.json')) + list(root.glob('*/manual.json'))
-    paths.extend(root.glob('*/import.json'))
+    paths = []
+    if Path(root).is_dir():
+        with os.scandir(root) as it:
+            for entry in it:
+                if entry.is_dir(follow_symlinks=False):
+                    sub = Path(entry.path)
+                    for fname in ("run.json", "manual.json", "import.json"):
+                        cand = sub / fname
+                        if cand.is_file():
+                            paths.append(cand)
     for p in sorted(paths, reverse=True):
         try:
             row_tuple, batch = _load_history_entry(p)
