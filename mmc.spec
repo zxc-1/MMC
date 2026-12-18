@@ -10,13 +10,18 @@ a = Analysis(
     binaries=[],
     datas=[('ui', 'ui'), ('res', 'res'), ('fonts', 'fonts'),
            ('measurement/example-machine.json', 'measurement'),
+           ('documentation/Architecture.md', 'documentation'),
            ('documentation/Recipe-Runs.md', 'documentation'),
+           ('documentation/Windows.md', 'documentation'),
            ('documentation/manual.pdf', 'documentation'),
            ('queues', 'queues'), ('log.cfg', '.'), ('COPYING', '.')],
     # execute pyinstaller mmc.spec to compile exe directly 
     # if pyinstaller --onefile --windowed mmc.py is used, it is going to overwrite the spec file
     # and create a malfunctioning exe that does not include the ui file
-    hiddenimports=[],
+    hiddenimports=[
+        'drivers.sr_810', 'drivers.sr_860', 'drivers.tl_kst101', 'drivers.thorlabs_net',
+        'utilities.port_probe', 'serial.tools.list_ports', 'matplotlib.backends.backend_qt5agg',
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -38,7 +43,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,
+    console=False,
 )
 
 coll = COLLECT(

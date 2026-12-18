@@ -1,3 +1,4 @@
+import math
 from measurement.workspace import Readout
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg, NavigationToolbar2QT
@@ -128,7 +129,7 @@ class NavigationToolbar(NavigationToolbar2QT):
         p = theme.palette()
         ax = self.canvas.axes
         if checked:
-            ys = [y for line in ax.lines for y in line.get_ydata()]
+            ys = [y for line in ax.lines for y in line.get_ydata() if math.isfinite(y)]
             pos = [y for y in ys if y > 0]
             if ys and len(pos) == len(ys):
                 ax.set_yscale("log")
@@ -272,6 +273,13 @@ class MplCanvas(FigureCanvasQTAgg):
 
     @pts.setter
     def pts(self, points):
+        if (not points and not self._points and not self.lines
+                and self.axes.get_xlabel() == self.xlabel
+                and self.axes.get_ylabel() == self.ylabel):
+            self.toolbar.setVisible(False)
+            if self._empty:
+                self._empty.setVisible(True)
+            return
         if (not points or list(self.lines) != ["live"] or self.axes.get_xlabel() != self.xlabel
                 or self.axes.get_ylabel() != self.ylabel):
             self.reset_axes()
@@ -295,19 +303,29 @@ class MplCanvas(FigureCanvasQTAgg):
         self.toolbar.setVisible(bool(data))
         if self._empty:
             self._empty.setVisible(not data)
-        if len(data) == 1:
-            xs, ys, title, key = data[0]
-            disp_title = _format_scan_name(title)
-            if (list(self.lines) == [key] and self.axes.get_xlabel() == self.xlabel
-                    and self.axes.get_ylabel() == self.ylabel and len(xs) == len(ys)):
+        if (data and [row[3] for row in data] == list(self.lines)
+                and self.axes.get_xlabel() == self.xlabel
+                and self.axes.get_ylabel() == self.ylabel
+                and all(len(xs) == len(ys) for xs, ys, _, _ in data)):
+            for xs, ys, title, key in data:
                 line = self.lines[key]
                 line.set_data(xs, ys)
-                line.set_label(disp_title)
+                line.set_label(_format_scan_name(title))
                 line.set_marker("o" if len(xs) == 1 else "")
-                self.rescale_trace()
-                self.spectrum.refresh()
-                self.draw_idle()
-                return
+            if len(data) > 1 and getattr(self, "show_in_axes_legend", False):
+                from utilities_qt import theme
+                p = theme.palette()
+                leg = self.axes.legend(
+                    frameon=True, fontsize=8.5, ncol=min(3, len(data)),
+                    facecolor=p["plot_legend_bg"], edgecolor=p["plot_legend_ec"],
+                    framealpha=0.92, borderpad=0.5, labelspacing=0.35,
+                )
+                for text in leg.get_texts():
+                    text.set_color(p["text2"])
+            self.rescale_trace()
+            self.spectrum.refresh()
+            self.draw_idle()
+            return
         self.reset_axes()
         if data:
             self.axes.set_axis_on()

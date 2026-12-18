@@ -146,6 +146,11 @@ class WavelengthPanel(QFrame):
         action_icon(self.back, "back", p["text1"], 4)
         col_map = {"accent": p["accent"], "ok": p["ok"], "warn": p["warn"], "danger": p["danger"]}
         retint_icon(self._banner_icon, col_map.get(self._banner_tone, p["accent"]))
+        if self.active and hasattr(self, "canvas") and self.points:
+            for line in self.canvas.axes.lines:
+                line.set_marker("o")
+                line.set_markersize(4.4)
+            self._draw_reference_marker()
 
     def _set_banner(self, tone, icon_name, message):
         from utilities_qt import theme

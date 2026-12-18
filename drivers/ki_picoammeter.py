@@ -68,11 +68,13 @@ class KI_Picoammeter:
         self.found = False
         self.port = -1
 
-        # Connect and initialize communication.
+        if not man_port:
+            raise ValueError("Keithley Model 6485 requires an explicit serial port.")
+
+        # Connect and initialize communication on the explicitly selected port only.
         for port in ports_finder.find_serial_ports():
-            if man_port is not None:
-                if port != man_port:
-                    continue
+            if port != man_port:
+                continue
 
             s = safe_serial.SafeSerial(port, 9600, timeout=1)
             log.info('Beginning search for Keithley Model 6485...')

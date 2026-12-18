@@ -7,6 +7,7 @@ from utilities import safe_serial
 
 
 class LockIn:
+    TERMINATOR = b"\n"
     s = None
     cancelled = None
 
@@ -48,7 +49,7 @@ class LockIn:
     def query(self, command):
         self.check()
         if hasattr(self.s, "query") and type(self.s).__name__ == "_SafeSerial":
-            raw = self.s.query(command, size=128, terminator=b"\n").strip()
+            raw = self.s.query(command, size=128, terminator=self.TERMINATOR).strip()
         else:
             self.s.write(command)
             raw = self.s.read(128).strip()

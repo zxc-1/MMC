@@ -638,6 +638,7 @@ def qss_main():
     d = dict(palette(), **_assets())
     return _pill_qss(d) + """
 QMainWindow, QWidget#centralwidget { background:%(canvas)s; }
+QDialog, QMessageBox, QInputDialog { background:%(surface)s; color:%(text1)s; }
 QWidget { color:%(text1)s; font-size:14px; font-weight:400; font-style:normal; }
 QLabel { background:transparent; border:none; }
 
@@ -979,6 +980,7 @@ QFrame#bottom QLabel { color:%(text2)s; font-size:12.5px; font-weight:400; }
 def qss_library():
     d = dict(palette(), **_assets())
     return _pill_qss(d) + """
+QDialog, QMessageBox, QInputDialog { background:%(surface)s; color:%(text1)s; }
 QFrame#panel { background:%(surface)s; border:1px solid %(border)s; border-radius:13px; }
 QFrame#libraryHeader {
     background:transparent; border:0; border-bottom:1px solid %(border)s;
@@ -1059,6 +1061,7 @@ QTabBar::tab:selected { color:%(accent)s; border-bottom:2.5px solid %(accent)s; 
 def qss_history():
     d = dict(palette(), **_assets())
     return _pill_qss(d) + """
+QDialog, QMessageBox, QInputDialog { background:%(surface)s; color:%(text1)s; }
 QFrame#panel, QFrame#emptyHistoryPanel {
     background:%(surface)s; border:1px solid %(border)s; border-radius:13px;
 }
@@ -1114,6 +1117,7 @@ QTableView::item { border-bottom:1px solid %(border_subtle)s; }
 def qss_device():
     d = dict(palette(), **_assets())
     return _pill_qss(d) + """
+QDialog, QMessageBox, QInputDialog { background:%(surface)s; color:%(text1)s; }
 QFrame#panel { background:%(surface)s; border:1px solid %(border)s; border-radius:13px; }
 QFrame#deviceHeader {
     background:transparent; border:0; border-bottom:1px solid %(border)s;

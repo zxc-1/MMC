@@ -35,6 +35,9 @@ from .lockin import LockIn
 
 
 class SR810(LockIn):
+    # SR810 RS-232 responses terminate with CR (\r, 0x0D) by default.
+    TERMINATOR = b'\r'
+
     def __init__(self, man_port: str = None, *, cancelled=None):
         self.connect(man_port, 1, cancelled)
 
@@ -45,7 +48,11 @@ class SR810(LockIn):
         self.s.write(b'AGAN')
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
-            time.sleep(.1)
+            if self.cancelled is not None:
+                if self.cancelled.wait(.1):
+                    raise InterruptedError("已取消连接")
+            else:
+                time.sleep(.1)
             ready = self.query(b'*STB? 1')
             if ready == b'1':
                 break
@@ -75,6 +82,9 @@ class SR810_DUMMY:
         self.prev_mes = mes
 
         return mes
+
+    def close(self):
+        pass
 
     def __del__(self):
         pass

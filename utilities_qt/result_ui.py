@@ -214,7 +214,9 @@ class ResultDialog(PlotReview):
         if path:
             self.comparison = compare_csv(self.run, self.series, Path(path))
             if self.metric.currentIndex() == 3:
+                self.metric.blockSignals(True)
                 self.metric.setCurrentIndex(0)
+                self.metric.blockSignals(False)
             self.rows.setColumnCount(11)
             self.rows.setHorizontalHeaderLabels([
                 "角度 °", "轮次", "波段", "波长 nm", "S %", "P %", "AVE %",
@@ -262,9 +264,11 @@ class ResultDialog(PlotReview):
             summary += "   ·   交界需复核"
         self.summary.setToolTip("\n".join(line for _, _, line in checks))
         self.summary.setText(summary)
+        self.page.blockSignals(True)
         self.page.setMaximum(max(1, (len(self.visible_rows) + 999) // 1000))
         self.page.setVisible(self.page.maximum() > 1)
         self.page.setValue(1)
+        self.page.blockSignals(False)
         self.fill_page()
 
     def fill_page(self):

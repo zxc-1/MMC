@@ -135,6 +135,24 @@ class HistoryPage(QWidget):
                 highlight_name(self.records, self.records.currentRow())
             if hasattr(self, "empty_card"):
                 self.empty_card.update()
+            self._update_footer_note()
+            if self.active and not self._loading:
+                if self.data and self.tabs.currentIndex() in (0, 3):
+                    for idx_l, (col_hex, name_l, is_uv) in enumerate(list(self._inline_series)):
+                        ax_line = self.plot.axes.lines[idx_l] if idx_l < len(self.plot.axes.lines) else None
+                        if is_uv:
+                            if ax_line is not None:
+                                ax_line.set_color("#D97706")
+                                ax_line.set_linestyle((0, (4, 2.5)))
+                            self._inline_series[idx_l] = ("#D97706", name_l, True)
+                        else:
+                            new_c = p["plot_colors"][idx_l % len(p["plot_colors"])]
+                            if ax_line is not None:
+                                ax_line.set_color(new_c)
+                            self._inline_series[idx_l] = (new_c, name_l, False)
+                    self.plot.draw_idle()
+                elif self._inline_series:
+                    self._inline_series = [(p["plot_curve"], name_l, dashed) for _, name_l, dashed in self._inline_series]
             self._refresh_inline_legend()
             self._retheme_details()
             if hasattr(self, "pick"):
@@ -407,7 +425,8 @@ class HistoryPage(QWidget):
 
         self.details = _table(["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"])
         self.details.columns = ColumnLayout(self.details, (0, 130, 260, 439, 583, 723, 868))
-        self.details.setItemDelegateForColumn(6, StatusDelegate(self.details))
+        self._details_status_delegate = StatusDelegate(self.details)
+        self.details.setItemDelegateForColumn(6, self._details_status_delegate)
         self.details.setVerticalScrollMode(self.details.ScrollPerPixel)
 
         self.raw = _table(["序号", "角度", "轮次", "偏振", "波段 (nm)", "光路", "点数", "状态"])
@@ -638,6 +657,7 @@ class HistoryPage(QWidget):
         except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
             self.clear_record()
             self.problem.setText(f"记录校验失败　{exc}")
+            self.problem.show()
             self.display.empty_state.setText("原始扫描校验失败\n所选记录缺少有效的原始数据，请检查对应文件。")
         finally:
             self._loading = False
@@ -837,9 +857,11 @@ class HistoryPage(QWidget):
         set_pill(self.valid, "ok" if all_valid else "warn")
         self.valid.setVisible(self.tabs.currentIndex() == 0)
         self.valid.setToolTip("\n".join(line for _, _, line in checks))
+        self.chunk.blockSignals(True)
         self.chunk.setMaximum(max(1, (len(self.visible_rows) + 999) // 1000))
         self.chunk.setVisible(len(self.visible_rows) > 1000)
         self.chunk.setValue(1)
+        self.chunk.blockSignals(False)
         self.fill_details()
         self._update_footer_note()
 
@@ -852,17 +874,17 @@ class HistoryPage(QWidget):
             header = ["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "UV S", "UV P", "UV AVE", "差值", "状态"]
             self.details.setColumnCount(len(header))
             self.details.setHorizontalHeaderLabels(header)
-            self.details.columns = ColumnLayout(self.details, (0, 72, 198, 298, 390, 482, 580, 672, 760, 862, 950))
+            self.details.columns.set_starts((0, 72, 198, 298, 390, 482, 580, 672, 760, 862, 950))
             self.details.setItemDelegateForColumn(6, None)
-            self.details.setItemDelegateForColumn(10, StatusDelegate(self.details))
+            self.details.setItemDelegateForColumn(10, self._details_status_delegate)
         else:
             header = ["角度", "波段 (nm)", "波长 (nm)", "S (%)", "P (%)", "AVE (%)", "状态"]
             self.details.setColumnCount(len(header))
             self.details.setHorizontalHeaderLabels(header)
-            self.details.columns = ColumnLayout(self.details, (0, 130, 260, 439, 583, 723, 868))
+            self.details.columns.set_starts((0, 130, 260, 439, 583, 723, 868))
             if self.details.itemDelegateForColumn(10) is not None:
                 self.details.setItemDelegateForColumn(10, None)
-            self.details.setItemDelegateForColumn(6, StatusDelegate(self.details))
+            self.details.setItemDelegateForColumn(6, self._details_status_delegate)
         for angle, _, idx, nm, s, p_val, ave, *uv in self.visible_rows[page : page + 1000]:
             a, b = self.record["recipe"]["bands"][idx][:2]
             status = "交界需复核" if nm in self.warnings else "有效"
@@ -1004,6 +1026,7 @@ class HistoryPage(QWidget):
         except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
             self.plot.pts = []
             self.problem.setText(f"原始扫描校验失败　{exc}")
+            self.problem.show()
             self.display.empty_state.setText("原始扫描校验失败\n所选记录缺少有效的原始数据，请检查对应文件。")
 
     def compare(self):

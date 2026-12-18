@@ -67,6 +67,9 @@ class SR860_DUMMY:
 
         return mes
     
+    def close(self):
+        pass
+
     def __del__(self):
         pass
 

@@ -74,8 +74,8 @@ its licenses and provenance manifest, in distributions. Startup logs record the
 selected font families and any font-loading failures.
 
 Launch from the checkout with `python mmc.py` in a Python 3.12 environment with PyQt5,
-Matplotlib, NumPy and pyserial. The upstream `requirements.txt` pins older source versions.
-The embedded Windows runtime has its own `app/runtime-packages.json`. The full test suite also
+Matplotlib, NumPy, openpyxl and pyserial. Upstream `mitbailey/MMC` pinned older source versions;
+the embedded Windows runtime tracks its packages in `app/runtime-packages.json`. The full test suite also
 uses openpyxl and Node.js. On macOS run
 `QT_QPA_PLATFORM=offscreen python3 -B -m unittest discover -s tests -p 'test_*.py'`.
 

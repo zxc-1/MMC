@@ -256,7 +256,7 @@ class Workspace(QObject):
     def eventFilter(self, obj, event):
         if obj is self.parent() and event.type() == QEvent.Resize:
             self.resize()
-        if obj in getattr(self.record_panel, "tables", ()) and event.type() in (QEvent.Resize, QEvent.Show, QEvent.Paint):
+        if obj in getattr(self.record_panel, "tables", ()) and event.type() in (QEvent.Resize, QEvent.Show):
             self._sync_empty_table_overlay()
         return False
 
@@ -283,12 +283,7 @@ class Workspace(QObject):
         self.page_header.setFixedHeight(60 if compact else 76)
         self.bottom_bar.setFixedHeight(40 if compact else 46)
         self.statistics.setFixedHeight(78 if compact else 102)
-        readout_px = 24 if compact else 30
-        for s_lbl in self.stats:
-            s_lbl.setStyleSheet(
-                f"font-size:{readout_px}px; font-weight:700;"
-                + (f" color:{self._accent_color()};" if s_lbl.objectName() == "wavelength" else "")
-            )
+        self._style_stats(compact)
         pad_v = 12 if compact else 20
         pad_h = 18 if compact else 22
         if hasattr(self, "actions_wrap"):
@@ -314,6 +309,23 @@ class Workspace(QObject):
     def _accent_color(self):
         from utilities_qt import theme
         return theme.palette()["accent"]
+
+    def _style_stats(self, compact=None):
+        if not hasattr(self, "stats"):
+            return
+        if compact is None:
+            compact = self.parent().height() < 840
+        accent = self._accent_color()
+        sig = (compact, accent)
+        if getattr(self, "_stats_style_sig", None) == sig:
+            return
+        self._stats_style_sig = sig
+        readout_px = 24 if compact else 30
+        for s_lbl in self.stats:
+            s_lbl.setStyleSheet(
+                f"font-size:{readout_px}px; font-weight:700;"
+                + (f" color:{accent};" if s_lbl.objectName() == "wavelength" else "")
+            )
 
     def header(self, main_col, toolbar):
         from utilities_qt import theme
@@ -382,7 +394,7 @@ class Workspace(QObject):
         ax_body = QVBoxLayout()
         ax_body.setContentsMargins(24, 18, 24, 18)
         ax_body.setSpacing(12)
-        for title, selector in zip(("单色仪", "样品台旋转", "样品台平移", "样品角度", "探测器旋转"), toolbar.axes):
+        for title, selector in zip(("单色仪", "样品台旋转", "样品台平移", "样品角度", "探测器旋转", "滤光轮"), toolbar.axes):
             selector.setMinimumWidth(272)
             ax_body.addLayout(bar(label(title), None, selector))
             selector.show()
@@ -511,7 +523,7 @@ class Workspace(QObject):
         # Slot 2: History actions ([打开数据目录] [导入旧测量])
         hist_right, hist_r_row = frame("histHeaderRight", True, 0, 12)
         from utilities_qt.widgets import open_file
-        self.hdr_hist_folder = push("打开数据目录", lambda: open_file(self.r.lib.root), "link")
+        self.hdr_hist_folder = push("打开数据目录", lambda: self.r.guard(lambda: open_file(self.r.lib.root)), "link")
         self.hdr_hist_import = push("导入旧测量", lambda: self._page_action(2, "import_measurements"))
         self.hdr_hist_import.setFixedHeight(38)
         hist_r_row.addWidget(self.hdr_hist_folder)
@@ -547,12 +559,16 @@ class Workspace(QObject):
         page = self.extra.get(page_idx)
         if page is None:
             return
-        if action_name == "import_record":
-            page.import_record()
-        elif action_name == "create_new":
-            page.create(True)
-        elif action_name == "import_measurements":
-            page.import_measurements()
+
+        def _run():
+            if action_name == "import_record":
+                page.import_record()
+            elif action_name == "create_new":
+                page.create(True)
+            elif action_name == "import_measurements":
+                page.import_measurements()
+
+        self.r.guard(_run)
         self._sync_breadcrumb()
 
     def _sync_breadcrumb(self):
@@ -700,7 +716,16 @@ class Workspace(QObject):
             self.live_prism.update()
         if hasattr(self, "auto"):
             self.auto.update()
-        self._refresh_series_legend()
+        self._style_stats()
+        if hasattr(self, "display") and getattr(self.display, "series_items", None):
+            cols = p["plot_colors"]
+            self.display.series_items = [
+                (cols[i % len(cols)], name_txt)
+                for i, (_, name_txt) in enumerate(self.display.series_items)
+            ]
+        if hasattr(self, "r") and self.r.session is not None:
+            self.live()
+        self._refresh_series_legend(force=True)
         self.status()
 
     @property
@@ -1392,9 +1417,14 @@ class Workspace(QObject):
         self.display.plot_layout.insertWidget(0, stats)
         self.display.plot_layout.setStretch(2, 1)
 
-    def _refresh_series_legend(self):
+    def _refresh_series_legend(self, force=False):
         from utilities_qt import theme
         p = theme.palette()
+        items = getattr(self.display, "series_items", [])
+        sig = (bool(self.display.run_mode), tuple(items[:4]), self.trace.text(), p["name"])
+        if not force and getattr(self, "_legend_sig", None) == sig:
+            return
+        self._legend_sig = sig
         while self.series_legend_row.count():
             item = self.series_legend_row.takeAt(0)
             w_child = item.widget()
@@ -1860,18 +1890,22 @@ class Workspace(QObject):
             r.notice.setStyleSheet("padding:0;")
 
         # Update structured 4-column Run Log table (B05)
-        log_rows = []
-        for ev in reversed(run["events"][-40:]):
-            stamp = ev["time"][11:19] if len(ev["time"]) >= 19 else ev["time"]
-            step_s = f"{ev['step']:02d}"
-            msg = ev["message"]
-            log_rows.append([stamp, step_s, _classify_event(msg), msg])
-        fill(self.log_table, log_rows)
-        for ri in range(self.log_table.rowCount()):
-            for ci in range(4):
-                it = self.log_table.item(ri, ci)
-                if it is not None:
-                    it.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        events = run["events"]
+        log_sig = (run["id"], len(events), events[-1]["message"] if events else "")
+        if getattr(self, "_last_log_sig", None) != log_sig:
+            self._last_log_sig = log_sig
+            log_rows = []
+            for ev in reversed(events[-40:]):
+                stamp = ev["time"][11:19] if len(ev["time"]) >= 19 else ev["time"]
+                step_s = f"{ev['step']:02d}"
+                msg = ev["message"]
+                log_rows.append([stamp, step_s, _classify_event(msg), msg])
+            fill(self.log_table, log_rows)
+            for ri in range(self.log_table.rowCount()):
+                for ci in range(4):
+                    it = self.log_table.item(ri, ci)
+                    if it is not None:
+                        it.setTextAlignment(Qt.AlignLeft | Qt.AlignVCenter)
 
         review = state == "review"
         self.review_buttons.setVisible(review)
@@ -1958,6 +1992,11 @@ class Workspace(QObject):
             else:
                 self.count.setText(f"{count:,} 点" if count else "")
         self._refresh_series_legend()
+        if hasattr(self, "ref_drawer") and self.ref_drawer.isVisible():
+            row_counts = tuple(t.rowCount() for t in self.record_panel.tables[1:])
+            if getattr(self, "_ref_combo_row_counts", None) != row_counts:
+                self._ref_combo_row_counts = row_counts
+                self._populate_ref_combos()
 
         def set_stat(index, value, suffix=""):
             self.stats[index].setText(str(value))
@@ -2076,25 +2115,27 @@ class Workspace(QObject):
             start_btn.setText("扫描中" if busy else "开始扫描")
 
         self._sync_ready()
-        self._sync_header_status_pill(busy)
         self._sync_breadcrumb()
 
         from measurement.station import station_status
         from html import escape
         status_raw = station_status(r.station, sim)
-        parts = [escape(val.strip()) for val in status_raw.split("|")]
-        dot_col = p["warn"] if locked else p["ok"]
-        if len(parts) >= 3:
-            sep_html = f"&#160;&#160;&#160;<span style='color:{p['border_strong']}'>│</span>&#160;&#160;&#160;"
-            tail_html = sep_html.join(parts[2:])
-            self.machine.setTextFormat(Qt.RichText)
-            self.machine.setText(
-                f"{parts[0]}{sep_html}<span style='color:{dot_col}'>●&#160;{parts[1]}</span>{sep_html}{tail_html}"
-            )
-        else:
-            self.machine.setTextFormat(Qt.PlainText)
-            self.machine.setText(status_raw)
-        self.machine.setToolTip(status_raw)
+        machine_sig = (status_raw, locked, p["name"])
+        if getattr(self, "_last_machine_sig", None) != machine_sig:
+            self._last_machine_sig = machine_sig
+            parts = [escape(val.strip()) for val in status_raw.split("|")]
+            dot_col = p["warn"] if locked else p["ok"]
+            if len(parts) >= 3:
+                sep_html = f"&#160;&#160;&#160;<span style='color:{p['border_strong']}'>│</span>&#160;&#160;&#160;"
+                tail_html = sep_html.join(parts[2:])
+                self.machine.setTextFormat(Qt.RichText)
+                self.machine.setText(
+                    f"{parts[0]}{sep_html}<span style='color:{dot_col}'>●&#160;{parts[1]}</span>{sep_html}{tail_html}"
+                )
+            else:
+                self.machine.setTextFormat(Qt.PlainText)
+                self.machine.setText(status_raw)
+            self.machine.setToolTip(status_raw)
 
         warning = "试测归档待核查" if r.lib.recovery_errors else ""
         msg_txt = self.area.message() or ("停止后须核对位置" if locked else warning) or "本地存储"

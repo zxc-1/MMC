@@ -138,7 +138,7 @@ class MotionController:
         self._port = None
         self._axis = 0
         self._multi_axis = False
-        self._position_history = deque([0] * 5, maxlen=5)
+        self._position_history = deque(maxlen=5)
         self._worker = None
         self._motion_error = None
 
@@ -202,28 +202,34 @@ class MotionController:
 
         return self._max_pos, self._min_pos
 
+    def _history(self):
+        hist = getattr(self, "_position_history", None)
+        if hist is None:
+            hist = deque(maxlen=5)
+            self._position_history = hist
+        return hist
+
     def set_offset(self, offset):
-        self._offset = offset
+        if not math.isfinite(offset):
+            raise ValueError(f'Invalid axis offset: {offset}')
+        with self._lock():
+            self._offset = offset
+            self._history().clear()
         return self._offset
-    
+
     def get_offset(self):
         return self._offset
 
     # The number of steps per input value. Could be steps per millimeter, nanometer, or degree.
     def set_steps_per_value(self, steps) -> float:
-        """Sets the conversion factor from hardware steps to real-world units.
-
-        Args:
-            steps (_type_): _description_
-
-        Returns:
-            float: _description_
-        """
+        """Sets the conversion factor from hardware steps to real-world units."""
         log.debug('Attempting to set steps-per-value for %s to %f (is now %f).'%(self.short_name(), steps, self._steps_per_value))
 
         if not math.isfinite(steps) or steps < 0:
             raise ValueError(f'Invalid steps-per-value: {steps}')
-        self._steps_per_value = steps
+        with self._lock():
+            self._steps_per_value = steps
+            self._history().clear()
 
         log.debug('Steps-per-value for %s is now %f.'%(self.short_name(), self._steps_per_value))
         return self._steps_per_value
@@ -294,16 +300,13 @@ class MotionController:
                 return self._motor_ctrl.home(self._axis)
             return self._motor_ctrl.home()
         finally:
-            self._homing = False
-            self._homing_thread_active = False
+            with self._lock():
+                self._history().clear()
+                self._homing = False
+                self._homing_thread_active = False
 
     def get_position(self) -> float:
-        """Returns the current position of the machine in real-world units.
-
-        Returns:
-            float: _description_
-        """
-
+        """Returns the current position of the machine in real-world units."""
         if self._steps_per_value == 0:
             position = 0.0 - self._offset
         else:
@@ -312,38 +315,38 @@ class MotionController:
             else:
                 position = (self._motor_ctrl.get_position() / self._steps_per_value) - self._offset
 
-        self._position_history.appendleft(position)
+        with self._lock():
+            hist = self._history()
+            if not hist:
+                hist.extend([position] * 5)
+            else:
+                hist.appendleft(position)
         return position
 
     def is_homing(self) -> bool:
-        """Returns whether the device is currently homing.
-
-        Returns:
-            bool: _description_
-        """
+        """Returns whether the device is currently homing."""
         if self._multi_axis:
             return self._motor_ctrl.is_homing(self._axis)
         else:
             return self._motor_ctrl.is_homing()
 
     def is_moving(self) -> bool:
-        if self._worker is not None and self._worker.is_alive():
-            return True
-        if self._motion_error is not None:
-            message, self._motion_error = self._motion_error, None
-            raise RuntimeError(message)
-        # An extra layer of safety: the device is considered to be moving if the position history indicates as such, even if it reports that it is not moving.
-        pos_detected_moving = not all(x == self._position_history[0] for x in self._position_history)
-        # print(self._position_history)
-        # print('Pos det mov:', pos_detected_moving)
+        with self._lock():
+            if self._worker is not None and self._worker.is_alive():
+                return True
+            if self._motion_error is not None:
+                message, self._motion_error = self._motion_error, None
+                raise RuntimeError(message)
+            hist = tuple(self._history())
+        pos_detected_moving = bool(hist) and not all(x == hist[0] for x in hist)
 
         if self._multi_axis:
-            self._moving = self._motor_ctrl.is_moving(self._axis) or pos_detected_moving
-            # return self._motor_ctrl.is_moving(self._axis) or pos_detected_moving
+            moving = self._motor_ctrl.is_moving(self._axis) or pos_detected_moving
         else:
-            self._moving = self._motor_ctrl.is_moving() or pos_detected_moving
-            # return self._motor_ctrl.is_moving() or pos_detected_moving
-        return self._moving
+            moving = self._motor_ctrl.is_moving() or pos_detected_moving
+        with self._lock():
+            self._moving = moving
+        return moving
 
     def validate_target(self, position):
         """Check configured coordinates without sending commands or changing motion state."""
@@ -412,7 +415,9 @@ class MotionController:
                 return self._motor_ctrl.move_to(target, self._axis, backlash)
             return self._motor_ctrl.move_to(target, backlash)
         finally:
-            self._moving = False
+            with self._lock():
+                self._history().clear()
+                self._moving = False
 
     def stop(self):
         if self._multi_axis:
@@ -420,7 +425,9 @@ class MotionController:
         else:
             result = self._motor_ctrl.stop()
         if result is not False:
-            self._moving = False
+            with self._lock():
+                self._history().clear()
+                self._moving = False
         return result
 
     def set_home_speed_mult(self, speed):

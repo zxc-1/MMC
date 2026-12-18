@@ -16,10 +16,15 @@ def query(kind):
     command = ([sys.executable, '--port-probe', kind] if getattr(sys, 'frozen', False) else
                [str(executable), '-u', '-B', '-X', 'utf8', '-X', 'faulthandler',
                 str(Path(__file__).resolve()), kind])
+    probe_cwd = (
+        Path(sys.executable).resolve().parent
+        if getattr(sys, 'frozen', False)
+        else Path(__file__).resolve().parents[1]
+    )
     try:
         result = subprocess.run(
             command,
-            cwd=Path(__file__).resolve().parents[1], capture_output=True,
+            cwd=probe_cwd if probe_cwd.is_dir() else None, capture_output=True,
             timeout=PROBE_TIMEOUT_SECONDS,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except subprocess.TimeoutExpired as error:

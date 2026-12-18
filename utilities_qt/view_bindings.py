@@ -137,16 +137,13 @@ def attach_workbench(window):
                 layout.takeAt(index)
     w.menuBar().hide()
     w.statusBar().hide()
-
-    def _apply_window_theme():
-        w.setStyleSheet(font_rule() + theme.qss_main())
-
-    _apply_window_theme()
-    theme.subscribe(_apply_window_theme)
-    w.destroyed.connect(lambda: theme.unsubscribe(_apply_window_theme))
+    axes = (
+        w.main_drive_axis, w.sample_rot_axis, w.sample_trans_axis,
+        w.sample_angle_axis, w.detector_axis,
+    ) + ((w.filter_wheel_axis,) if getattr(w, "show_filter", False) else ())
     toolbar = Toolbar(
         (w.menuFile, w.menuEdit, w.menuView, w.menuHelp, w.menuAbout),
-        (w.main_drive_axis, w.sample_rot_axis, w.sample_trans_axis, w.sample_angle_axis, w.detector_axis),
+        axes,
         w.home_all_axes.click, w.show_window_spectral_ops, w.clear_plots_button.click, w.actionManual_2.trigger)
     manual = ManualPanel(
         w.verticalLayout_5, w.horizontalLayout_22, w.scrollArea_2,

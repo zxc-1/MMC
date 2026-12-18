@@ -72,6 +72,7 @@ class MP_789A_4(StatusMonitor, StageDevice):
         self.l_name = 'McPherson 789A-4'
         self._homing = False
         self._moving = False
+        self._poll_armed = False
         self.moving_poll_mutex = Lock()
         self._state_lock = Lock()
         self._monitor_error = None
@@ -141,17 +142,15 @@ class MP_789A_4(StatusMonitor, StageDevice):
 
         while not self._shutdown.wait(0.25):
             try:
-                axis_moving = self._moving
+                axis_moving = self._moving and getattr(self, '_poll_armed', True)
 
                 if axis_moving:
                     if self._backlash_lock:
-                        log.info('Backlash lock is active, but not skipping movement inquiry.')
+                        log.debug('Backlash lock is active, polling movement status.')
 
-                    log.info('Checking movement status of axis.')
+                    log.debug('Checking movement status of axis.')
                     self._moving = self._is_moving()
-                    log.info(f'Axis is moving? {self._moving}.')
-                else:
-                    log.info('Axis has not been marked or reported as moving. Skipping movement inquiry.')
+                    log.debug(f'Axis is moving? {self._moving}.')
             except Exception as exc:
                 self._monitor_error = exc
                 log.error('MP 789A-4 movement_status_thread error:', exc)
@@ -409,7 +408,10 @@ class MP_789A_4(StatusMonitor, StageDevice):
         self.moving_poll_mutex.acquire()
         try:
             log.debug('ACQUIRED MOVING POLL MUTEX')
-            status = self.s.xfer([b'^']).decode('utf-8').rstrip()
+            raw = self.s.xfer([b'^'])
+            if not raw:
+                raise TimeoutError('MP 789A-4 movement status query timed out')
+            status = raw.decode('ascii', errors='replace').rstrip() if isinstance(raw, (bytes, bytearray)) else str(raw).rstrip()
             log.debug('789 _status:', status)
             time.sleep(MP_789A_4.WR_DLY)
 
@@ -475,6 +477,7 @@ class MP_789A_4(StatusMonitor, StageDevice):
             if self._homing or self._moving or self._backlash_lock:
                 raise RuntimeError('MP 789A-4 busy')
             self._moving = True
+            self._poll_armed = False
             self.stop_queued = 0
 
         try:
@@ -505,6 +508,7 @@ class MP_789A_4(StatusMonitor, StageDevice):
         finally:
             self.stop_queued = 0
             self._backlash_lock = False
+            self._poll_armed = False
             self._moving = False
 
         # # Backlash correction only necessary if (1) requested and (2) moving in the negative direction.
@@ -543,10 +547,12 @@ class MP_789A_4(StatusMonitor, StageDevice):
         log.info('Being told to move %d steps.'%(steps))
 
         if steps == 0:
+            self._poll_armed = False
             self._moving = False
             return
 
         cmd = self.relative_command(steps)
+        self._poll_armed = False
 
         # Set the movement speed for moving.
         self._enact_speed_factor(self._move_speed_mult)
@@ -572,8 +578,11 @@ class MP_789A_4(StatusMonitor, StageDevice):
         log.info('Moving...')
         log.debug([cmd])
         self._moving = True
+        self._poll_armed = True
         try:
-            self.s.xfer([cmd])
+            ack = self.s.xfer([cmd])
+            if not ack:
+                raise TimeoutError('MP 789A-4 move command timed out')
             time.sleep(MP_789A_4.WR_DLY)
 
             deadline = time.monotonic() + self.MOVE_TIMEOUT
@@ -606,6 +615,7 @@ class MP_789A_4(StatusMonitor, StageDevice):
 
             self._position += steps
         finally:
+            self._poll_armed = False
             self._moving = False
 
     def set_home_speed_mult(self, speed):

@@ -128,7 +128,8 @@ def sync_dmw_state(host):
         return
     offline = dialog.dum_checkbox.isChecked()
     connecting = bool(getattr(host, "connecting_devices", False) or not dialog.acc_button.isEnabled())
-    has_err = bool(getattr(host, "discovery_error", "") or dialog._port_warning)
+    fatal_err = bool(getattr(host, "discovery_error", ""))
+    has_err = bool(fatal_err or dialog._port_warning)
     has_prof = bool(getattr(host, "profiles", None) and host.profiles.selected is not None)
 
     dialog._mode_live_btn.blockSignals(True)
@@ -140,12 +141,23 @@ def sync_dmw_state(host):
     dialog._mode_live_btn.blockSignals(False)
     dialog._mode_sim_btn.blockSignals(False)
 
+    for w_spin in (dialog.num_detectors, dialog.num_motion_controllers):
+        w_spin.setEnabled(not connecting)
+    for group in (getattr(host, "detector_rows", None), getattr(host, "controller_rows", None)):
+        if group is not None:
+            for cb in (*group.ports, *group.models):
+                cb.setEnabled(not connecting)
+
     dialog._ctx_progress_wrap.setVisible(connecting)
     dialog._ctx_err_banner.setVisible(not connecting and not offline and has_err)
     dialog._ctx_sim_banner.setVisible(not connecting and offline)
     dialog._ctx_manual_banner.setVisible(not connecting and not offline and not has_err and not has_prof)
     if getattr(host, "profiles", None) is not None:
-        host.profiles.reconnect.setVisible(not connecting and not offline and not has_err and has_prof)
+        host.profiles.reconnect.setVisible(not connecting and not offline and not fatal_err and has_prof)
+        host.profiles.reconnect.setEnabled(not connecting)
+        for btn_attr in ("load_btn", "edit_btn"):
+            if hasattr(host.profiles, btn_attr):
+                getattr(host.profiles, btn_attr).setEnabled(not connecting)
         if hasattr(host.profiles, "clear_btn"):
             host.profiles.clear_btn.setEnabled(has_prof and not connecting)
 

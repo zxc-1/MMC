@@ -3,6 +3,7 @@ from itertools import permutations
 import json
 import math
 from pathlib import Path
+import sys
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtGui import QColor, QFont, QPainter
@@ -87,11 +88,17 @@ class _CornerLabelFilter(QObject):
         return False
 
 
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parents[1]
+
+
 class ProfileDialog(QDialog):
     def __init__(self, parent, profile):
         super().__init__(parent)
         from utilities_qt import theme
-        p = profile or load(Path(__file__).resolve().parents[1] / "measurement" / "example-machine.json")
+        p = profile or load(_resource_root() / "measurement" / "example-machine.json")
         self.setWindowTitle("MMC  ·  机台与校准档案")
         self.resize(920, 650)
 

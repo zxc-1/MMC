@@ -75,6 +75,10 @@ class ColumnLayout(QObject):
             self.fit()
         return False
 
+    def set_starts(self, starts):
+        self.starts = starts
+        self.fit()
+
     def fit(self):
         table = self.parent()
         count = table.columnCount()
@@ -672,6 +676,8 @@ def repolish(widget):
 
 def set_pill(widget, kind):
     """Apply a unified semantic pill role ('accent', 'ok', 'warn', 'danger', 'purple', 'neutral')."""
+    if widget.property("pill") == kind:
+        return widget
     widget.setProperty("pill", kind)
     repolish(widget)
     return widget
@@ -739,6 +745,10 @@ def open_file(path):
 
 
 def ask(text, parent=None):
+    if parent is None:
+        parent = QApplication.activeWindow()
+        if parent is None:
+            parent = next((w for w in QApplication.topLevelWidgets() if w.isVisible()), None)
     return QMessageBox.question(
         parent, "确认操作", text,
         QMessageBox.Yes | QMessageBox.No, QMessageBox.No

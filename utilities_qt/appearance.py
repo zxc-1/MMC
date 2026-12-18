@@ -1,6 +1,7 @@
 """Presentation of the original Designer forms. No instrument access here."""
 from pathlib import Path
 from functools import lru_cache
+import sys
 
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
@@ -8,7 +9,17 @@ from PyQt5.QtWidgets import QHBoxLayout, QSizePolicy
 from utilities_qt.typography import font_rule
 
 
-ART = Path(__file__).resolve().parents[1] / "res" / "workspace"
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parents[1]
+
+
+def _art_dir() -> Path:
+    return _resource_root() / "res" / "workspace"
+
+
+ART = _art_dir()
 _VECTOR_SHAPES = frozenset({
     "sun", "moon", "sliders", "cpu", "route", "waves", "angle", "arrows_h",
     "ruler", "alert", "close", "refresh", "corner_down_right", "radio_signal",
@@ -38,9 +49,10 @@ def _tinted(shape, color, gap):
         painter.drawPixmap(0, 0, base_nodpr)
         painter.end()
         return image
-    mask = QPixmap(str(ART / (shape + ".png")))
+    art_dir = _art_dir()
+    mask = QPixmap(str(art_dir / (shape + ".png")))
     if mask.isNull():
-        raise FileNotFoundError(ART / (shape + ".png"))
+        raise FileNotFoundError(art_dir / (shape + ".png"))
     image = QPixmap(mask.width() + 2 * gap, mask.height())
     image.fill(Qt.transparent)
     painter = QPainter(image)
@@ -75,9 +87,10 @@ def action_icon(button, name, color=None, gap=5):
 
 
 def artwork(name):
-    pix = QPixmap(str(ART / (name + ".png")))
+    art_dir = _art_dir()
+    pix = QPixmap(str(art_dir / (name + ".png")))
     if pix.isNull():
-        raise FileNotFoundError(ART / (name + ".png"))
+        raise FileNotFoundError(art_dir / (name + ".png"))
     pix.setDevicePixelRatio(2)
     return pix
 
@@ -85,9 +98,10 @@ def artwork(name):
 @lru_cache(maxsize=8)
 def brand_pixmap(height=26):
     """Load the authentic MMC prism logo scaled cleanly at 2x DPI."""
-    raw = QPixmap(str(ART / "brand.png"))
+    art_dir = _art_dir()
+    raw = QPixmap(str(art_dir / "brand.png"))
     if raw.isNull():
-        raise FileNotFoundError(ART / "brand.png")
+        raise FileNotFoundError(art_dir / "brand.png")
     scaled = raw.scaledToHeight(height * 2, Qt.SmoothTransformation)
     scaled.setDevicePixelRatio(2)
     return scaled

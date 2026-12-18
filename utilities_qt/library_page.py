@@ -856,7 +856,8 @@ class LibraryPage(QWidget):
             return
         if self.dirty:
             rec = data.get("record")
-            src = Path(rec["source"]).name if isinstance(rec, dict) and rec.get("source") else ""
+            raw_src = (rec.get("source") or rec.get("file")) if isinstance(rec, dict) else ""
+            src = Path(raw_src).name if raw_src else ""
             self.subtitle.setText(f"来源文件   {src}" if src else "尚未保存本次修改")
         elif state == "published":
             self.subtitle.setText("当前版本只读，可复制后修订。")

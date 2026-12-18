@@ -59,14 +59,22 @@ class _SafeSerial:
     READ_DELAY = 0.05
     READ_SIZE = 128
 
-    def __init__(self, port: str, baudrate: int, timeout: float | None = None):
+    def __init__(self, port: str, baudrate: int, timeout: float | None = None,
+                 write_timeout: float | None = None):
         self._port = port
         self._baudrate = baudrate
         self._m = Lock()
         self._closed = False
+        w_timeout = write_timeout if write_timeout is not None else (max(1.0, float(timeout)) if timeout else 2.0)
         for attempt in range(11):
             try:
-                self._s = serial.Serial(port=port, baudrate=baudrate, timeout=timeout)
+                try:
+                    self._s = serial.Serial(
+                        port=port, baudrate=baudrate, timeout=timeout, write_timeout=w_timeout
+                    )
+                except TypeError:
+                    self._s = serial.Serial(port, baudrate, timeout=timeout)
+                    self._s.write_timeout = w_timeout
                 break
             except (OSError, serial.SerialException) as error:
                 if attempt == 10:

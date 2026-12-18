@@ -9,7 +9,13 @@ from matplotlib import font_manager, rcParams
 from utilities import log
 
 
-FONT_DIR = Path(__file__).resolve().parents[1] / "fonts" / "ui"
+def _resource_root() -> Path:
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
+    return Path(__file__).resolve().parents[1]
+
+
+FONT_DIR = _resource_root() / "fonts" / "ui"
 FONT_FILES = (
     "Inter-Regular.otf", "Inter-Medium.otf", "Inter-SemiBold.otf", "Inter-Bold.otf",
     "SourceHanSansCN-Regular.otf", "SourceHanSansCN-Medium.otf", "SourceHanSansCN-Bold.otf",
@@ -17,8 +23,9 @@ FONT_FILES = (
 
 
 def _load_fonts():
+    font_dir = _resource_root() / "fonts" / "ui"
     for name in FONT_FILES:
-        path = FONT_DIR / name
+        path = font_dir / name
         font_id = QFontDatabase.addApplicationFont(str(path))
         if font_id < 0:
             log.warn("UI font could not be loaded:", path)
