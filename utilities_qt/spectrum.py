@@ -36,7 +36,7 @@ class ReadingCard(AnnotationBbox):
         p = theme.palette()
         self.caption = TextArea("", textprops=dict(color=p["plot_tip_cap"], fontsize=9.8))
         self.reading = TextArea("", textprops=dict(color=p["plot_tip_val"], fontsize=11.6, weight="bold"))
-        box = VPacker(children=[self.caption, self.reading], align="left", sep=5, pad=0)
+        box = VPacker(children=[self.caption, self.reading], align="left", sep=5.8, pad=0)
         super().__init__(box, (0, 0), boxcoords="offset points", box_alignment=(0, 0),
                          fontsize=10, bboxprops=dict(boxstyle="round,pad=.9,rounding_size=.45",
                                                      fc=p["plot_tip_bg"], ec=p["plot_tip_ec"], lw=1.0), zorder=5)
