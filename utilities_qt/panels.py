@@ -10,6 +10,8 @@ def toggle(host, key, area, button, *, reference=False):
     area.setVisible(not collapsed)
     show, hide = ("参考运算", "收起运算") if reference else ("展开", "收起")
     button.setText(show if collapsed else hide)
+    if reference and hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()
 
 
 def _check_table_tab_valid(host):
@@ -32,6 +34,8 @@ def _pick_reference(host, field, button):
     setattr(host, field, dict(x=data["x"].copy(), y=data["y"].copy(),
                               axis=metadata.get("axis"), fixed_position=metadata.get("fixed_position")))
     button.setText(f"D{detector}S{metadata['scan_id']}")
+    if hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()
 
 def set_ref(host):
     _pick_reference(host, "ref0_data", host.fir_order_ref_set)
@@ -59,6 +63,8 @@ def configure_reference(host, operation, measurement_first):
     for index, widget in enumerate((left, host.fir_order_ref_op, right)):
         layout.removeWidget(widget)
         layout.insertWidget(index, widget)
+    if hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()
 
 
 def reset_ref(host):
@@ -73,6 +79,8 @@ def reset_ref(host):
     host.ref_reset.setDisabled(True)
     host.ref_enact.setDisabled(False)
     host.table_result.updatePlots(-1)
+    if hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()
 
 def toggle_ref(host):
     """ Swaps between showing the simple and advanced referencing system.
@@ -84,6 +92,8 @@ def toggle_ref(host):
     else:
         host.simple_opbox.show()
         host.advanced_opbox.hide()
+    if hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()
 
 def enact_ref(host):
     from measurement.reference import Reference
@@ -102,3 +112,5 @@ def enact_ref(host):
     host.ref_enact.setDisabled(True)
     host.ref_reset.setDisabled(False)
     host.table_result.updatePlots(-1)
+    if hasattr(host, "workspace"):
+        host.workspace.sync_ref_drawer()

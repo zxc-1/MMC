@@ -51,7 +51,11 @@ class StartConfirmationTests(TestCase):
         self.assertNotEqual(self.dialog.result(), QDialog.Accepted)
 
     def test_explicit_choice_is_required(self):
-        self.button("确认并启用").click()
+        enable = self.button("确认并启用")
+        self.assertFalse(enable.isEnabled())
+        self.dialog.ack_check.click()
+        self.assertTrue(enable.isEnabled())
+        enable.click()
         self.assertEqual(self.dialog.result(), QDialog.Accepted)
 
     def test_escape_rejects(self):

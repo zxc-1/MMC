@@ -207,10 +207,12 @@ class Workbench(WindowCase):
         self.w.master_stop_button.click()
 
     def test_designer_controls_follow_six_designs(self):
+        from PyQt5.QtCore import QPoint
         w,r=self.w,self.r
         self.assertEqual([b.text() for b in w.workspace.nav],["测量工作台","配方库","历史与报告","设备与校准"])
         self.assertTrue(w.workspace.sidebar.isAncestorOf(w.begin_scan_button))
-        self.assertGreater(w.table_tabs.x()+w.table_tabs.mapTo(w,w.table_tabs.rect().topLeft()).x(),300)
+        self.assertGreater(w.workspace.sidebar.mapTo(w, QPoint()).x(),
+                           w.table_tabs.mapTo(w, w.table_tabs.rect().topLeft()).x() + 500)
         self.prepare()
         self.assertFalse(w.graph_result.isVisible())
         self.assertTrue(r.plan.isVisible())

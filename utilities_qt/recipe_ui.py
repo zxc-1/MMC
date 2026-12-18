@@ -157,8 +157,9 @@ class RecipeControls(QGroupBox):
         self.mode.setCurrentIndex(0 if self.view.simulated else 1)
         self.mode.setEnabled(False)
         self.sample, self.sizebox, self.operator, self.batch, self.machine = [QLineEdit() for _ in range(5)]
-        self.sample.setPlaceholderText("样品编号或样品名")
+        self.sample.setPlaceholderText("输入编号或样品名")
         self.sizebox.setPlaceholderText("例如 2 inch")
+        self.operator.setPlaceholderText("填写姓名")
         self.batch.setPlaceholderText("选填")
         self.pick = QComboBox()
         self.pick.setMinimumContentsLength(10)
@@ -370,7 +371,7 @@ class RecipeControls(QGroupBox):
         self.machine.setReadOnly(True)
         self.machine.setText((self.station.profile or {}).get("machine","") if m else "SIM")
         self.pick.clear()
-        self.pick.addItem("请选择本次配方",None)
+        self.pick.addItem("请选择配方",None)
         for i,e in enumerate(self.lib.items):
             if (e['status']=='published' and not (m and e.get("demo"))
                     and self.lib.plan_size(i)):
@@ -406,7 +407,7 @@ class RecipeControls(QGroupBox):
             self.start.setEnabled(False)
             return
         self.preview_valid = bool(rows)
-        self.summary.setText(f"共 {len(rows)} 条扫描    /    {sum(r['count'] for r in rows):,} 个采集点    ·    核对 {checks} 次" if rows else "")
+        self.summary.setText(f"{sum(r['count'] for r in rows):,} 个点   ·   {checks} 次人工核对" if rows else "")
         self.summary.setWordWrap(True)
         self.ready()
 
@@ -418,13 +419,13 @@ class RecipeControls(QGroupBox):
         elif live and self.station.locked:
             hint = "停止后须核实位置并重新连接"
         elif live and available and not self.station.calibration:
-            hint = "待校准    ·    请前往「设备与校准」进行波长校准"
+            hint = "请先在「设备与校准」完成波长校准。"
         elif live and available:
             hint = self.station.profile['machine']+"   ·   波长已校准"
         elif live:
             hint = "请在设备管理器中载入已验收的机台档案"
         else:
-            hint = "模拟采集    ·    无实机操作"
+            hint = "模拟采集期间不会连接实机。"
         self.desc.setText(hint)
         valid = self.workflow.available(live)
         self.start.setEnabled(valid and self.preview_valid and not self.session and not self.busy()

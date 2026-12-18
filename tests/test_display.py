@@ -70,7 +70,7 @@ class Display(WindowCase):
             self.assertFalse(w.begin_scan_button.isVisible())
             self.assertTrue(self.r.start.visibleRegion().contains(self.r.start.rect().center()))
             self.assertTrue(self.r.plan.isVisible())
-            self.assertFalse(w.master_stop_button.isVisible())
+            self.assertTrue(w.master_stop_button.isVisible())
             self.assertFalse(w.table_tabs.tabBar().isVisible())
             self.assertFalse(w.save_data_button.isVisible())
             w.recipe_action.trigger()

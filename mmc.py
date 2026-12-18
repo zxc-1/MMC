@@ -321,6 +321,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             for i, combo in enumerate(self.controller_rows.ports):
                 combo.setCurrentIndex(i+1+self.num_detectors)
                 self.controller_rows.models[i].setCurrentIndex(1 if i == 0 else 2)
+        device_manager.sync_dmw_state(self)
 
     def connect_devices(self, *, automatic=False):
         device_manager.connect_devices(self, automatic=automatic)
@@ -330,6 +331,7 @@ class MMC_Main(QMainWindow, ScanEvents):
             self.connect_devices_thread.cancel()
             self.dmw.cancel_button.setEnabled(False)
             self._connect_devices_status("Cancelling after the current device operation…")
+            device_manager.sync_dmw_state(self)
 
     def _connect_devices(self, connection):
         if connection is not self.runtime.link.pending:
@@ -365,6 +367,7 @@ class MMC_Main(QMainWindow, ScanEvents):
         self.dmw.acc_button.setEnabled(True)
         self.anim_dmw_load_spinner.stop()
         self.dmw.load_spinner.hide()
+        device_manager.sync_dmw_state(self)
 
     def _connect_devices_status(self, message):
         self.dmw.current_loading_status.setText(message)
@@ -711,16 +714,20 @@ class MMC_Main(QMainWindow, ScanEvents):
             self.QMessageBoxCritical("Configuration", str(exc))
 
     def QMessageBoxYNC(self, title: str, msg: str):
+        from utilities_qt import theme
+        from utilities_qt.typography import font_rule
         self.application.setQuitOnLastWindowClosed(False)
         log.info('QMessageBoxYNC:', title, msg)
         try:
-            msgbox = QMessageBox()
+            msgbox = QMessageBox(self)
+            msgbox.setStyleSheet(font_rule() + theme.qss_dialog())
             msgbox.setWindowTitle(title)
             msgbox.setText(msg)
-            save_button = msgbox.addButton(
-                QPushButton('Save'), QMessageBox.YesRole)
-            msgbox.addButton(QPushButton("Don't Save"), QMessageBox.NoRole)
-            msgbox.addButton(QPushButton('Cancel'), QMessageBox.RejectRole)
+            save_btn = QPushButton('保存')
+            save_btn.setObjectName('primary')
+            save_button = msgbox.addButton(save_btn, QMessageBox.YesRole)
+            msgbox.addButton(QPushButton('不保存'), QMessageBox.NoRole)
+            msgbox.addButton(QPushButton('取消'), QMessageBox.RejectRole)
             msgbox.setDefaultButton(save_button)
             return msgbox.exec()
         finally:

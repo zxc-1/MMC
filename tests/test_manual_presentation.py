@@ -38,7 +38,7 @@ class ManualPresentation(WindowCase):
         self.assertEqual(w.progressbar.value(), 100)
         self.assertEqual(w.workspace.progress_heading.text(), "上次扫描已完成")
         self.assertTrue(w.begin_scan_button.isEnabled())
-        self.assertEqual(w.begin_scan_button.palette().color(QPalette.Button).name(), '#1d62ed')
+        self.assertEqual(w.begin_scan_button.palette().color(QPalette.Button).name(), '#205be5')
 
     def test_next_scan_clears_previous_completion(self):
         w = self.w

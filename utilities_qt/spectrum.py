@@ -202,7 +202,7 @@ class Spectrum:
                 line.set_path_effects([])
             line.set_linewidth(2.0 if i == 0 else 1.7)
             count = len(line.get_xdata())
-            line.set_marker("o" if count == 1 or (count < 100 and not reflectance) else "")
+            line.set_marker("o" if count == 1 else "")
             line.set_markersize(6 if count == 1 else 3.0)
             line.set_markeredgewidth(.7)
             line.set_markeredgecolor(p["plot_bg"])

@@ -76,6 +76,9 @@ class Probe(mmc.MMC_Main):
         if phase=="reconnect":
             assert len(opened)==3 and self.station.bench.pos=={} and not self.station.bench.ready
         assert dialog.cancel.hasFocus() and not dialog.confirm.isDefault()
+        assert not dialog.confirm.isEnabled()
+        dialog.ack_check.click()
+        assert dialog.confirm.isEnabled()
         dialog.confirm.click()
     def QMessageBoxCritical(self,*args):
         raise AssertionError(args)

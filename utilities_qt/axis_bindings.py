@@ -59,7 +59,7 @@ class AxisBindings:
                      getattr(self.host.machine_conf_win, attr + "_axis_combo"))
             if form == "mgw":
                 combo.hide()
-            combo.addItem("Select " + title + " Axis" if form == "mgw" else "None")
+            combo.addItem("未分配")
             combo.addItems(self.options)
             combo.setCurrentIndex(self.indices[slot])
             self.combos[slot].append(combo)
@@ -96,7 +96,10 @@ class AxisBindings:
         self.host.update_position_displays_thread.configure(self.host.motion_controllers)
         self._enable(slot, False)
         frame = getattr(self.host, f"pframe_{slot+1}")
-        frame.setVisible(bool(index) and (key != "filter" or self.show_filter))
+        if getattr(self.host, "workspace", None) is not None:
+            frame.hide()
+        else:
+            frame.setVisible(bool(index) and (key != "filter" or self.show_filter))
 
     def apply(self):
         for slot in range(len(AXES)):
