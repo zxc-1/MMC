@@ -212,6 +212,41 @@ class Flow(WindowCase):
             self.assertFalse(dlg.enabled.isChecked())
             dlg.close()
 
+    def test_profile_dialog_and_dmw_ini_prefill_keep_safety_interlocks(self):
+        from unittest.mock import patch
+        from instruments.mcpherson import McPherson
+        from utilities import config
+        from utilities_qt.profile_ui import PARAMS, ProfileDialog
+
+        legacy_csv_ini = self.root / "legacy_settings.csv"
+        config.save_config(
+            str(legacy_csv_ini),
+            mes_sign=-1,
+            model_index=McPherson.MONO_MODELS.index("248"),  # '248' has no geometric constant, relies on saved md_sp
+            md_sp=5319.22,
+            zero_ofst=0.75,
+            sr_sp=320.5,
+            sr_offset=1.5,
+        )
+        dlg = ProfileDialog(self.w, None)
+        for chk in dlg.checks.values():
+            chk.setChecked(True)
+        dlg.enabled.setChecked(True)
+        with patch("serial.Serial", side_effect=AssertionError("port opened")), \
+             patch("utilities_qt.profile_ui.QFileDialog.getOpenFileName", return_value=(str(legacy_csv_ini), "")):
+            dlg.ini_button.click()
+
+        self.assertEqual(dlg.fields["sign"].text(), "-1")
+        self.assertEqual(dlg.axis.item(PARAMS.index("steps"), 0).text(), "5319.22")
+        self.assertEqual(dlg.axis.item(PARAMS.index("offset"), 0).text(), "0.75")
+        self.assertEqual(dlg.axis.item(PARAMS.index("steps"), 1).text(), "320.5")
+        self.assertEqual(dlg.axis.item(PARAMS.index("offset"), 1).text(), "1.5")
+        self.assertFalse(dlg.enabled.isChecked())
+        self.assertFalse(any(c.isChecked() for c in dlg.checks.values()))
+        with self.assertRaises(ValueError):
+            dlg.values()
+        dlg.close()
+
     def test_completed_curve_label_matches_visible_points(self):
         w=self.w
         w.sample.setText("A1")

@@ -325,3 +325,53 @@ class ProfileWindow(WindowCase):
             self.assertIsNone(w.station.calibration)
             self.assertFalse(w.recipe.workflow.available(True))
             info.assert_not_called()
+
+    def test_dmw_compare_ini_can_close_readonly_or_prefill_profile_dialog(self):
+        from instruments.mcpherson import McPherson
+        from utilities import config
+        from utilities_qt.profile_ui import PARAMS, ProfileDialog
+
+        w = self.window
+        w.profiles.clear()
+        ini_path = self.root / "station_ref.ini"
+        config.save_config(
+            str(ini_path),
+            mes_sign=-1,
+            model_index=McPherson.MONO_MODELS.index("248"),
+            md_sp=4200.0,
+            zero_ofst=1.75,
+        )
+
+        captured = {}
+        orig_init = ProfileDialog.__init__
+
+        def spy_init(dlg, *args, **kwargs):
+            orig_init(dlg, *args, **kwargs)
+            captured["dlg"] = dlg
+
+        def fake_exec():
+            dlg = captured["dlg"]
+            captured["sign"] = dlg.fields["sign"].text()
+            captured["steps"] = dlg.axis.item(PARAMS.index("steps"), 0).text()
+            captured["offset"] = dlg.axis.item(PARAMS.index("offset"), 0).text()
+            captured["enabled"] = dlg.enabled.isChecked()
+            return 0
+
+        with patch("utilities_qt.station_controls.QFileDialog.getOpenFileName", return_value=(str(ini_path), "")), \
+             patch("utilities_qt.station_controls._prompt_ini_action", return_value=False):
+            w.dmw._ini_btn.click()
+        self.assertEqual(self.errors, [])
+        self.assertIsNone(w.profiles.selected)
+        self.assertEqual(captured, {})
+
+        with patch("utilities_qt.station_controls.QFileDialog.getOpenFileName", return_value=(str(ini_path), "")), \
+             patch("utilities_qt.station_controls._prompt_ini_action", return_value=True), \
+             patch.object(ProfileDialog, "__init__", spy_init), \
+             patch.object(ProfileDialog, "exec", side_effect=fake_exec):
+            w.dmw._ini_btn.click()
+        self.assertEqual(self.errors, [])
+        self.assertEqual(
+            {k: v for k, v in captured.items() if k != "dlg"},
+            {"sign": "-1", "steps": "4200", "offset": "1.75", "enabled": False},
+        )
+        self.assertIsNone(w.profiles.selected)

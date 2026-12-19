@@ -288,6 +288,8 @@ class ProfileDialog(QDialog):
         # Standalone dialog footer
         self.error = label("创建副本不会修改原文件，也不会连接设备。", "hint")
         self.error.setWordWrap(True)
+        self.ini_button = QPushButton("从 INI 预填")
+        self.ini_button.clicked.connect(self.prefill_ini)
         export = QPushButton("另存档案")
         export.clicked.connect(self.export)
         apply_btn = QPushButton("核验并载入")
@@ -295,7 +297,7 @@ class ProfileDialog(QDialog):
         apply_btn.clicked.connect(self.apply)
         cancel = QPushButton("取消")
         cancel.clicked.connect(self.reject)
-        box.addLayout(bar(self.error, None, cancel, export, apply_btn))
+        box.addLayout(bar(self.error, None, cancel, self.ini_button, export, apply_btn))
 
         if profile:
             for entry in self.fields.values():
@@ -349,6 +351,37 @@ class ProfileDialog(QDialog):
         self.error.setProperty("tone", "warn")
         repolish(self.error)
         self._sync_verify_banner()
+
+    def prefill_from_ini(self, path):
+        from measurement.calibration import draft_from_ini
+        draft = draft_from_ini(Path(path))
+        self.fields["sign"].setText(str(draft["sign"]))
+        for col_idx, axis_name in enumerate(AXES):
+            for param_key, val in draft["axes"].get(axis_name, {}).items():
+                row_idx = PARAMS.index(param_key)
+                text = str(int(val)) if param_key == "axis" else f"{val:.12g}"
+                self.axis.item(row_idx, col_idx).setText(text)
+        self.invalidate()
+        warnings = draft["warnings"]
+        if warnings:
+            self.error.setText("已从 INI 预填 · " + "；".join(warnings))
+            self.error.setProperty("tone", "warn")
+        else:
+            self.error.setText("已从 INI 预填参考项，请补齐其余参数并逐项现场核验。")
+            self.error.setProperty("tone", "accent")
+        repolish(self.error)
+        return warnings
+
+    def prefill_ini(self):
+        path, _ = QFileDialog.getOpenFileName(self, "从原始 INI 预填参考项", "", "配置文件 (*.ini *.csv)")
+        if not path:
+            return
+        try:
+            self.prefill_from_ini(Path(path))
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.error.setText(str(exc))
+            self.error.setProperty("tone", "warn")
+            repolish(self.error)
 
     def values(self):
         p = {k: v.text().strip() for k, v in self.fields.items()}
