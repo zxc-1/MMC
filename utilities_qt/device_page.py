@@ -117,10 +117,13 @@ class DevicePage(QWidget):
         self.footer_row = QHBoxLayout(self.footer)
         self.footer_row.setContentsMargins(24, 0, 24, 0)
         self.footer_row.setSpacing(10)
+        self.ini_button = _button("从 INI 预填", self.prefill_ini)
         self.save_button = _button("另存档案", self.save_profile)
         self.apply_button = _button("核验并载入", self.verify, "primary")
+        self.ini_button.setMinimumWidth(132)
         self.save_button.setMinimumWidth(118)
         self.apply_button.setMinimumWidth(138)
+        self.footer_row.addWidget(self.ini_button)
         self.footer_row.addWidget(self.save_button)
         self.footer_row.addWidget(self.apply_button)
 
@@ -135,6 +138,7 @@ class DevicePage(QWidget):
             p = theme.palette()
             base = "" if self.parent() is not None else (font_rule() + theme.qss_main())
             self.setStyleSheet(base + theme.qss_device())
+            action_icon(self.ini_button, "report", p["icon"])
             action_icon(self.save_button, "save", p["icon"])
             action_icon(self.apply_button, "shield_check", "#FFFFFF")
             action_icon(self.system_ports, "route", p["text1"])
@@ -436,11 +440,21 @@ class DevicePage(QWidget):
         serial.setPlaceholderText("输入仪表序列号")
         sign = QComboBox()
         sign.addItems(["请选择", "+1", "-1"])
+        self.sign_combo = sign
         raw = self.editor.fields["sign"]
         raw.setParent(self.editor)
         raw.hide()
-        sign.setCurrentIndex({"1": 1, "-1": 2}.get(raw.text(), 0))
+        sign.setCurrentIndex({"1": 1, "-1": 2}.get(raw.text().strip(), 0))
         sign.currentIndexChanged.connect(lambda i: raw.setText(("", "1", "-1")[i]))
+
+        def _sync_sign_combo(txt):
+            idx = {"1": 1, "-1": 2}.get(txt.strip(), 0)
+            if sign.currentIndex() != idx:
+                prev = sign.blockSignals(True)
+                sign.setCurrentIndex(idx)
+                sign.blockSignals(prev)
+
+        raw.textChanged.connect(_sync_sign_combo)
         for i, (title, item) in enumerate((
             ("仪表序列号", serial),
             ("电流方向", sign),
@@ -542,6 +556,23 @@ class DevicePage(QWidget):
             return
         self.refresh()
         self._set_footer_error("已载入档案副本，当前连接保持原配置。", tone="accent")
+
+    def prefill_ini(self):
+        path, _ = QFileDialog.getOpenFileName(self, "从原始 INI 预填参考项", "", "配置文件 (*.ini *.csv)")
+        if not path:
+            return
+        try:
+            warnings = self.editor.prefill_from_ini(Path(path))
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._set_footer_error(str(exc), tone="warn")
+            return
+        self.purpose.setText("待核验副本")
+        set_pill(self.purpose, "accent")
+        self.refresh()
+        if warnings:
+            self._set_footer_error("已从 INI 预填 · " + "；".join(warnings), tone="warn")
+        else:
+            self._set_footer_error("已从 INI 预填参考项，请补齐端口、限位与位置表后现场核验。", tone="accent")
 
     def verify(self):
         try:

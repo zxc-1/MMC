@@ -14,6 +14,18 @@ from measurement.tasks import StationTasks
 
 
 
+def _prompt_ini_action(parent, summary_text):
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Information)
+    box.setWindowTitle("INI 配置核对")
+    box.setText(summary_text)
+    prefill_btn = box.addButton("预填到档案编辑器", QMessageBox.ActionRole)
+    close_btn = box.addButton("关闭", QMessageBox.RejectRole)
+    box.setDefaultButton(close_btn)
+    box.exec()
+    return box.clickedButton() is prefill_btn
+
+
 class Profiles:
     def __init__(self, host):
         from utilities_qt import theme
@@ -144,9 +156,21 @@ class Profiles:
 
     def compare(self):
         from measurement.calibration import read_instrument
-        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "核对原始 INI 配置", "", "配置文件 (*.ini)")
-        if path:
-            QMessageBox.information(self.host.dmw, "INI 配置核对", read_instrument(Path(path)))
+        from utilities_qt.profile_ui import ProfileDialog
+        path, _ = QFileDialog.getOpenFileName(self.host.dmw, "核对原始 INI 配置", "", "配置文件 (*.ini *.csv)")
+        if not path:
+            return
+        ini_file = Path(path)
+        summary = read_instrument(ini_file)
+        if not _prompt_ini_action(self.host.dmw, summary):
+            return
+        dialog = ProfileDialog(self.host.dmw, deepcopy(self.selected))
+        try:
+            dialog.prefill_from_ini(ini_file)
+            if dialog.exec():
+                self.select(dialog.profile)
+        finally:
+            dialog.deleteLater()
 
     def edit(self):
         from utilities_qt.profile_ui import ProfileDialog
