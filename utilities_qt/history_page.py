@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from PyQt5.QtCore import Qt, QSize
-from PyQt5.QtGui import QColor
+from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import (
     QButtonGroup, QComboBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
     QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSizePolicy,
@@ -394,7 +394,7 @@ class HistoryPage(QWidget):
             else:
                 sw.setStyleSheet(f"background:{col_hex}; border-radius:1.5px;")
             cap = label(label_txt, "hint")
-            cap.setStyleSheet(f"font-size:12.5px; font-weight:600; color:{p['text2']};")
+            cap.setStyleSheet(f"font-size:12.5px; font-weight:400; color:{p['text2']};")
             c_row.addWidget(sw, 0, Qt.AlignVCenter)
             c_row.addWidget(cap, 0, Qt.AlignVCenter)
             self.series_legend_row.addWidget(chip)
@@ -907,14 +907,14 @@ class HistoryPage(QWidget):
             ave_item = self.details.item(i, 5)
             if ave_item is not None:
                 font = ave_item.font()
-                font.setBold(True)
+                font.setWeight(QFont.DemiBold)
                 ave_item.setFont(font)
             if len(row_vals) >= 11:
                 diff_item = self.details.item(i, 9)
                 if diff_item is not None:
                     diff_item.setForeground(QColor(p["purple"]))
                     df_font = diff_item.font()
-                    df_font.setBold(True)
+                    df_font.setWeight(QFont.DemiBold)
                     diff_item.setFont(df_font)
 
     def draw_result(self):

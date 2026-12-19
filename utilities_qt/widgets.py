@@ -97,14 +97,21 @@ class RecordDelegate(QStyledItemDelegate):
 
     def initStyleOption(self, option, index):
         from utilities_qt import theme
+        from utilities_qt.typography import mono_family
         p = theme.palette()
         super().initStyleOption(option, index)
         option.displayAlignment = Qt.AlignLeft | Qt.AlignVCenter
         if index.column() == 0:
             if option.text.isdigit():
                 option.text = option.text.zfill(2)
+            raw = option.text.strip()
+            if raw.isdigit() or (raw.startswith("v") and raw[1:].isdigit()) or (len(raw) == 8 and raw[2] == ":" and raw[5] == ":"):
+                mono = mono_family()
+                fams = option.font.families() or [option.font.family()]
+                if mono not in fams:
+                    option.font.setFamilies([mono, *fams])
             if option.state & QStyle.State_Selected:
-                option.font.setBold(True)
+                option.font.setWeight(QFont.DemiBold)
                 option.palette.setColor(QPalette.HighlightedText, QColor(p["accent"]))
         if index.column() == 5 and index.data(Qt.ForegroundRole):
             option.palette.setBrush(QPalette.HighlightedText, index.data(Qt.ForegroundRole))
@@ -154,7 +161,7 @@ class ScanNameDelegate(RecordDelegate):
         painter.setBrush(dot_color)
         painter.drawEllipse(QPointF(cx, cy + 0.5), 3.3, 3.3)
         font = QFont(option.font)
-        font.setWeight(QFont.DemiBold if (option.state & QStyle.State_Selected) else QFont.Medium)
+        font.setWeight(QFont.DemiBold if (option.state & QStyle.State_Selected) else QFont.Normal)
         painter.setFont(font)
         painter.setPen(QColor(p["text1"]))
         text_rect = option.rect.adjusted(33, 0, -6, 0)
@@ -312,7 +319,7 @@ class TopNavButton(QPushButton):
         icon_color = p["topnav_active_bar"] if active else fg
         font = QFont(self.font())
         font.setPixelSize(14)
-        font.setWeight(QFont.Bold if active else QFont.Medium)
+        font.setWeight(QFont.DemiBold if active else QFont.Normal)
         painter.setFont(font)
         fm = painter.fontMetrics()
         text_w = fm.horizontalAdvance(self.text())
@@ -613,7 +620,7 @@ class EmptyCardState(QWidget):
 
         t_font = QFont(self.font())
         t_font.setPixelSize(15)
-        t_font.setWeight(QFont.Bold)
+        t_font.setWeight(QFont.DemiBold)
         painter.setFont(t_font)
         painter.setPen(QColor(p["text1"]))
         ty = badge_rect.bottom() + 14
@@ -664,7 +671,7 @@ def highlight_name(view, current):
             name = card.findChild(QLabel, "listName")
             if name:
                 color = p["accent"] if i == current else p["text1"]
-                name.setStyleSheet(f"color:{color}; font-weight:700; font-size:14.5px;")
+                name.setStyleSheet(f"color:{color}; font-weight:500; font-size:14.5px;")
 
 
 def repolish(widget):

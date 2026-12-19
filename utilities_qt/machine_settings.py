@@ -82,7 +82,6 @@ def _build_axis_table(rows):
         for box in (sp_box, off_box, min_box, max_box):
             box.setButtonSymbols(box.NoButtons)
             box.setProperty("noButtons", True)
-            apply_mono(box)
         bg.addWidget(label(axis_name), r_idx, 0)
         bg.addWidget(sp_box, r_idx, 1)
         bg.addWidget(off_box, r_idx, 2)
@@ -150,7 +149,6 @@ def _build_speed_table(host, dialog):
             field.setValue(1)
             field.setButtonSymbols(field.NoButtons)
             field.setProperty("noButtons", True)
-            apply_mono(field)
             bg.addWidget(field, r_idx, col_i)
             group.append(field)
         r_idx += 1
@@ -219,7 +217,6 @@ def _assemble_v4_mcw(host, dialog, *, show_filter, show_sample, show_detector):
     dialog.grating_density.setSuffix(" lines/mm")
     dialog.grating_density.setButtonSymbols(dialog.grating_density.NoButtons)
     dialog.grating_density.setProperty("noButtons", True)
-    apply_mono(dialog.grating_density)
     dialog.update_conf_btn.setText("计算每纳米步数")
     dialog.update_conf_btn.setMinimumHeight(38)
 
@@ -241,7 +238,6 @@ def _assemble_v4_mcw(host, dialog, *, show_filter, show_sample, show_detector):
     sc_row.setContentsMargins(16, 12, 16, 12)
     sc_row.setSpacing(10)
     sc_row.addWidget(label("每纳米步数", "note"))
-    apply_mono(dialog.steps_per_nm)
     dialog.steps_per_nm.setObjectName("stepsHero")
     sc_row.addWidget(dialog.steps_per_nm)
     sc_row.addWidget(label("steps/nm", "note"))
@@ -250,7 +246,6 @@ def _assemble_v4_mcw(host, dialog, *, show_filter, show_sample, show_detector):
     dialog.steps_per_nm_override.setButtonSymbols(dialog.steps_per_nm_override.NoButtons)
     dialog.steps_per_nm_override.setProperty("noButtons", True)
     dialog.steps_per_nm_override.setFixedWidth(104)
-    apply_mono(dialog.steps_per_nm_override)
     dialog.enact_override.setText("应用覆盖值")
     sc_row.addWidget(dialog.override_steps_per_nm)
     sc_row.addWidget(dialog.steps_per_nm_override)
@@ -262,7 +257,6 @@ def _assemble_v4_mcw(host, dialog, *, show_filter, show_sample, show_detector):
         box.setSuffix(" nm")
         box.setButtonSymbols(box.NoButtons)
         box.setProperty("noButtons", True)
-        apply_mono(box)
     lim_row = QHBoxLayout()
     lim_row.setSpacing(12)
     lim_row.addLayout(_field_cell("原点偏移", dialog.zero_offset_in), 1)
@@ -318,7 +312,6 @@ def _assemble_v4_mcw(host, dialog, *, show_filter, show_sample, show_detector):
         spin.setSuffix(suf)
         spin.setButtonSymbols(spin.NoButtons)
         spin.setProperty("noButtons", True)
-        apply_mono(spin)
     acq_row = QHBoxLayout()
     acq_row.setSpacing(12)
     acq_row.addLayout(_field_cell("扫描前等待", dialog.scan_start_delay), 1)
@@ -380,7 +373,7 @@ def setup(host, resource_dir, *, show_filter, show_sample, show_detector):
     def _apply_theme():
         p = theme.palette()
         dialog.setStyleSheet(font_rule() + theme.qss_dialog())
-        dialog.steps_per_nm.setStyleSheet(f"color:{p['accent']}; font-size:22px; font-weight:700;")
+        dialog.steps_per_nm.setStyleSheet(f"color:{p['accent']}; font-size:22px; font-weight:500;")
         dialog._head_icon.setPixmap(theme.vector_pixmap("sliders", p["accent"], 18))
         for ic in dialog._warn_icons:
             ic.setPixmap(theme.vector_pixmap("alert", p["warn"], 16))

@@ -1,6 +1,6 @@
 # Windows x64 离线目录验证
 
-界面和图表使用随包提供的 Inter 4.1 与思源黑体 CN 2.005。无需安装系统字体；打包时保留完整 `fonts/ui` 目录及许可证。启动日志中的 `UI fonts` / `plot fonts` 应为 `Inter, Source Han Sans CN`。缺少或损坏字体时会记录具体文件及替代字体，不应再依赖 `MS Shell Dlg 2` 或 `Bahnschrift` 的系统别名。macOS 使用系统 SF 与苹方，Windows 包不包含苹果字体文件。
+界面和图表在全平台统一使用随包提供的 Frex Sans GB 1.100、Inter 4.1 与 DejaVu Sans Mono 2.35。无需安装系统字体；打包时保留完整 `fonts/ui` 目录及许可证。启动日志中的 `UI fonts` / `plot fonts` 应为 `Frex Sans GB VF, Inter`。缺少或损坏字体时会记录具体文件及替代字体，不依赖 `MS Shell Dlg 2`、`Bahnschrift` 或操作系统内置默认对话框字体。
 
 在干净的公开分支源码副本中工作，使用已有的 Windows x64 便携运行环境作底包。底包目录应包含启动器及 `app/runtime`、`app/launcher`、`app/licenses`、`app/Runtime.txt`、`app/runtime-packages.json`、`app/runtime.sha256` 和 `app/verify_runtime.py`。先核对底包来源和校验值。准备环境和现场验收不创建发行版。
 

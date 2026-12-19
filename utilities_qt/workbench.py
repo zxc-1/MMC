@@ -57,13 +57,9 @@ def retint_icon(widget, color):
 
 def number_label(kind):
     widget = label("", kind)
-    if kind in ("wavelength", "electric", "measure"):
-        apply_mono(widget)
-    else:
-        font = widget.font()
-        compact = ".AppleSystemUIFont" not in font.families()
-        font.setLetterSpacing(QFont.AbsoluteSpacing, (-0.7 if kind == "headline" else -0.9) if compact else -0.3)
-        widget.setFont(font)
+    font = widget.font()
+    font.setLetterSpacing(QFont.AbsoluteSpacing, -0.35 if kind == "headline" else -0.45)
+    widget.setFont(font)
     return widget
 
 
@@ -323,7 +319,7 @@ class Workspace(QObject):
         readout_px = 24 if compact else 30
         for s_lbl in self.stats:
             s_lbl.setStyleSheet(
-                f"font-size:{readout_px}px; font-weight:700;"
+                f"font-size:{readout_px}px; font-weight:500;"
                 + (f" color:{accent};" if s_lbl.objectName() == "wavelength" else "")
             )
 
@@ -1219,12 +1215,12 @@ class Workspace(QObject):
         prism_lay.setContentsMargins(22, 16, 22, 14)
         prism_lay.setSpacing(4)
         cap_sample = label("当前样品")
-        cap_sample.setStyleSheet("color:#B8CCF0; font-size:12.5px; font-weight:500;")
+        cap_sample.setStyleSheet("color:#B8CCF0; font-size:12.5px; font-weight:400;")
         self.sample = number_label("headline")
         self.sample.setWordWrap(True)
-        self.sample.setStyleSheet("color:#FFFFFF; font-size:22px; font-weight:700;")
+        self.sample.setStyleSheet("color:#FFFFFF; font-size:22px; font-weight:500;")
         self.live_recipe_sub = label("")
-        self.live_recipe_sub.setStyleSheet("color:#C5D6F5; font-size:13px; font-weight:500;")
+        self.live_recipe_sub.setStyleSheet("color:#C5D6F5; font-size:13px; font-weight:400;")
         prism_lay.addWidget(cap_sample)
         prism_lay.addWidget(self.sample)
         prism_lay.addWidget(self.live_recipe_sub)
@@ -1307,9 +1303,7 @@ class Workspace(QObject):
         self.progress_done.hide()
         self.manual_done = False
         self.percent = label("0%", "number")
-        apply_mono(self.percent)
         self.count = label("", "key")
-        apply_mono(self.count)
         self.finished_count = label("", "key")
         self.finished_count.hide()
 
@@ -1440,7 +1434,7 @@ class Workspace(QObject):
                 sw.setFixedSize(14, 3)
                 sw.setStyleSheet(f"background:{col_hex}; border-radius:1.5px;")
                 txt = label(name_txt, "key")
-                txt.setStyleSheet(f"font-size:13px; color:{p['text2']}; font-weight:500;")
+                txt.setStyleSheet(f"font-size:13px; color:{p['text2']}; font-weight:400;")
                 c_row.addWidget(sw, 0, Qt.AlignVCenter)
                 c_row.addWidget(txt, 0, Qt.AlignVCenter)
                 self.series_legend_row.addWidget(chip)

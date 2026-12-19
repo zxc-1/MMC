@@ -43,7 +43,7 @@ class WavelengthPanel(QFrame):
         badge_lay.addStretch()
 
         self.stage = label("波长校准", "heading")
-        self.stage.setStyleSheet("font-size:18px; font-weight:700;")
+        self.stage.setStyleSheet("font-size:18px; font-weight:500;")
         self.status_pill = label("● 校准中")
         self.status_pill.setFixedHeight(23)
         set_pill(self.status_pill, "accent")

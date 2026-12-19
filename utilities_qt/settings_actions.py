@@ -100,8 +100,8 @@ def show_window_spectral_ops(host, exeDir):
         ex_row.setContentsMargins(16, 12, 16, 12)
         ex_row.addWidget(label("示例", "note"))
         ex_row.addStretch()
-        dialog._example_value = apply_mono(label("12  ÷  3  =  4", "action"))
-        dialog._example_value.setStyleSheet("font-size:16px; font-weight:700;")
+        dialog._example_value = label("12  ÷  3  =  4", "action")
+        dialog._example_value.setStyleSheet("font-size:16px; font-weight:500;")
         ex_row.addWidget(dialog._example_value)
         body.addWidget(ex_card)
 

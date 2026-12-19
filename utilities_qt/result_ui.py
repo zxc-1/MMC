@@ -1,6 +1,7 @@
 """On-screen review and spreadsheet publication without a browser or Office (E17–E18)."""
 from pathlib import Path
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel,
     QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
@@ -282,7 +283,7 @@ class ResultDialog(PlotReview):
             ave_cell = self.rows.item(row_i, 6)
             if ave_cell is not None:
                 f = ave_cell.font()
-                f.setBold(True)
+                f.setWeight(QFont.DemiBold)
                 ave_cell.setFont(f)
 
     def save(self):

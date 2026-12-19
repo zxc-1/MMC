@@ -24,8 +24,8 @@ _LABELS = {
 @lru_cache(maxsize=1)
 def _chinese_font():
     fonts = {font.name for font in font_manager.fontManager.ttflist}
-    return next((name for name in ("PingFang SC", "Source Han Sans CN", "Microsoft YaHei", "Hiragino Sans GB",
-                                  "Noto Sans CJK SC", "SimHei", "SimSun") if name in fonts), None)
+    return next((name for name in ("Frex Sans GB VF", "Frex Sans GB", "PingFang SC", "Microsoft YaHei",
+                                  "Hiragino Sans GB", "Noto Sans CJK SC", "SimHei", "SimSun") if name in fonts), None)
 
 
 class ReadingCard(AnnotationBbox):

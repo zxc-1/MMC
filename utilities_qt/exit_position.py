@@ -69,7 +69,7 @@ class ExitPosition(QDialog):
             c_col.setContentsMargins(14, 12, 14, 12)
             c_col.setSpacing(5)
             c = label(cap, "axis")
-            v = apply_mono(label(val, "value"))
+            v = label(val, "value")
             c_col.addWidget(c)
             c_col.addWidget(v)
             axes_row.addWidget(card, 1)

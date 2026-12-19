@@ -77,7 +77,7 @@ class StartConfirmation(QDialog):
             c_col.setSpacing(5)
             title = label(name, "axis")
             title.setWordWrap(False)
-            value = apply_mono(label(_number(profile["initial"][key]) + unit, "value"))
+            value = label(_number(profile["initial"][key]) + unit, "value")
             value.setWordWrap(False)
             c_col.addWidget(title)
             c_col.addWidget(value)

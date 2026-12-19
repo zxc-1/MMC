@@ -125,7 +125,7 @@ class SwitchDialog(QDialog):
             mid_col.setSpacing(2)
             caption = label(name, "hint")
             guide = label("", "heading")
-            guide.setStyleSheet("font-size:14px; font-weight:700;")
+            guide.setStyleSheet("font-size:14px; font-weight:500;")
             diff_line = QHBoxLayout()
             diff_line.setContentsMargins(0, 0, 0, 0)
             diff_line.setSpacing(6)

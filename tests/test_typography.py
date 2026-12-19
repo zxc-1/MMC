@@ -14,14 +14,17 @@ class Typography(WindowCase):
         super().setUp()
 
     def test_main_window_and_designer_controls_override_serif_default(self):
+        from utilities_qt import typography
         w = self.boot()
         widgets = [w.findChild(QLabel, "wordmark"), w.start_set_spinbox,
                    w.dmw.label_4, w.dmw.samp_combo]
         for widget in widgets:
             with self.subTest(widget=widget.objectName()):
                 self.assertIn(QFontInfo(widget.font()).family(),
-                              (".AppleSystemUIFont", "Inter"))
+                              ("Frex Sans GB VF", "Frex Sans GB", "Inter"))
                 self.assertNotIn("Bahnschrift", widget.font().family())
+                self.assertLessEqual(QFontInfo(widget.font()).weight(), 75)
+        self.assertEqual(typography.mono_family(), "DejaVu Sans Mono")
 
     def test_chinese_and_latin_text_use_the_selected_families(self):
         self.boot()
@@ -32,8 +35,8 @@ class Typography(WindowCase):
         layout.createLine()
         layout.endLayout()
         families = {run.rawFont().familyName() for run in layout.glyphRuns()}
-        self.assertTrue(families & {".AppleSystemUIFont", ".SF NS", "Inter"}, families)
-        self.assertTrue(families & {"PingFang SC", "Source Han Sans CN"}, families)
+        self.assertTrue(families & {"Frex Sans GB VF", "Frex Sans GB", "Inter"}, families)
+        self.assertFalse(families & {"Times New Roman", "MS Shell Dlg 2", "Bahnschrift"}, families)
         for run in layout.glyphRuns():
             self.assertNotIn(0, run.glyphIndexes())
 
@@ -42,6 +45,6 @@ class Typography(WindowCase):
         canvas = w.display.canvas
         canvas.pts = [(130., 1.), (160.8, 4.), (220., 2.)]
         canvas.draw()
-        self.assertIn(canvas.axes.xaxis.label.get_fontname(), ("System Font", "Inter"))
+        self.assertIn(canvas.axes.xaxis.label.get_fontname(), ("Frex Sans GB VF", "Frex Sans GB", "Inter"))
         for tick in canvas.axes.get_xticklabels():
-            self.assertIn(tick.get_fontname(), ("System Font", "Inter"))
+            self.assertIn(tick.get_fontname(), ("Frex Sans GB VF", "Frex Sans GB", "Inter"))

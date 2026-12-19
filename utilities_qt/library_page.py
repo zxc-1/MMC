@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (
 from measurement.method import plan, template
 from measurement.filters import segments
 from utilities_qt.editor import RecipeEditor
-from utilities_qt.typography import font_rule
+from utilities_qt.typography import apply_mono, font_rule
 from utilities_qt.widgets import (
     EmptyCardState, bar, highlight_name, label, repolish, search_icon, set_pill,
 )
@@ -207,7 +207,7 @@ class Bands(QFrame):
         from utilities_qt import theme
         p = theme.palette()
         index = len(self.edits)
-        self.grid.addWidget(label(f"{index + 1:02d}", "bandCell"), index + 1, 0)
+        self.grid.addWidget(apply_mono(label(f"{index + 1:02d}", "bandCell")), index + 1, 0)
         edits = []
         for col, value in enumerate(row or ("", "", "1", ""), 1):
             text = str(value)

@@ -67,7 +67,7 @@ class EmptyPlotLabel(QLabel):
 
         title_font = QFont(self.font())
         title_font.setPixelSize(14 if compact else 15)
-        title_font.setWeight(QFont.Bold)
+        title_font.setWeight(QFont.DemiBold)
         painter.setFont(title_font)
         painter.setPen(QColor(p["text1"]))
         title_y = badge_rect.bottom() + (10 if compact else 13)

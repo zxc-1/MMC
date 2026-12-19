@@ -265,31 +265,31 @@ def _assemble_v4_shell(host, dialog):
     logo_lbl = QLabel()
     logo_lbl.setPixmap(brand_pixmap(26))
     word_lbl = label("MMC")
-    word_lbl.setStyleSheet("color:#FFFFFF; font-size:21px; font-weight:800; letter-spacing:0.6px;")
+    word_lbl.setStyleSheet("color:#FFFFFF; font-size:21px; font-weight:600; letter-spacing:0.6px;")
     brand_row = bar(logo_lbl, word_lbl, None)
     brand_row.setSpacing(10)
     h_col.addLayout(brand_row)
     h_col.addSpacing(34)
 
     kicker = label("MONOCHROMATOR")
-    kicker.setStyleSheet("color:#8EB4FF; font-size:11.5px; font-weight:700; letter-spacing:1.8px;")
+    kicker.setStyleSheet("color:#8EB4FF; font-size:11.5px; font-weight:500; letter-spacing:1.8px;")
     h_col.addWidget(kicker)
     h_col.addSpacing(6)
 
     cn_title = label("单色仪控制系统")
-    cn_title.setStyleSheet("color:#FFFFFF; font-size:25px; font-weight:700;")
+    cn_title.setStyleSheet("color:#FFFFFF; font-size:25px; font-weight:500;")
     h_col.addWidget(cn_title)
     h_col.addSpacing(10)
 
     en_sub = label("McPherson Monochromator\nControl Software")
-    en_sub.setStyleSheet("color:#B8CCF0; font-size:13px; font-weight:500;")
+    en_sub.setStyleSheet("color:#B8CCF0; font-size:13px; font-weight:400;")
     h_col.addWidget(en_sub)
 
     h_col.addStretch(1)
 
     ver_lbl = label(f"MMC   /   {version.__version__}")
     apply_mono(ver_lbl)
-    ver_lbl.setStyleSheet("color:#C5D6F5; font-size:12.5px; font-weight:600;")
+    ver_lbl.setStyleSheet("color:#C5D6F5; font-size:12.5px; font-weight:400;")
     h_col.addWidget(ver_lbl)
     shell_row.addWidget(hero)
 
@@ -298,7 +298,7 @@ def _assemble_v4_shell(host, dialog):
     shell_row.addWidget(right_panel, 1)
 
     # 1. Title Row
-    dialog.label_4.setStyleSheet("font-size:22px; font-weight:700;")
+    dialog.label_4.setStyleSheet("font-size:22px; font-weight:500;")
     r_col.addLayout(bar(dialog.label_4, None))
 
     # 2. Segmented Mode Switch [连接仪器 | 模拟模式] + [核对 INI] link

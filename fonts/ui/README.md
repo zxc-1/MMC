@@ -1,19 +1,21 @@
 # Interface fonts
 
-Windows and Linux use the bundled Inter 4.1 and Source Han Sans CN 2.005 fonts.
+All platforms (Windows, macOS, and Linux) load and render with the bundled
+Frex Sans GB 1.100, Inter 4.1, and DejaVu Sans Mono 2.35 typefaces so UI text,
+readouts, slashed-zero identifiers, and Matplotlib charts match the V4 design
+specification identically without depending on OS default dialog fonts.
+
 They are registered privately with Qt and Matplotlib at startup; no system font
-installation or network access is required. Regular, medium and bold weights are
-included, with Inter semibold for headings.
+installation or network access is required.
 
-macOS uses its installed San Francisco and PingFang SC fonts. Apple font files
-are not included in this repository or the Windows package.
-
-Both bundled families retain their unmodified upstream binaries and SIL Open
-Font License 1.1. Copyright notices and licenses are in this directory. Source
+All bundled families retain their unmodified upstream binaries and open-source
+licenses (`FrexSansGB-LICENSE.txt` and `Inter-LICENSE.txt` under SIL Open Font
+License 1.1; `DejaVu-LICENSE.txt` under Bitstream Vera / Public Domain). Source
 URLs and SHA-256 hashes are recorded in `manifest.json`.
 
+- Frex Sans GB: https://gitee.com/NightFurySL2001/flex-sc
 - Inter: https://github.com/rsms/inter/releases/tag/v4.1
-- Source Han Sans: https://github.com/adobe-fonts/source-han-sans/releases/tag/2.005R
+- DejaVu Sans Mono: https://dejavu-fonts.github.io/
 
 The startup log records the selected UI and graph families. If font files cannot
 be loaded, it records their paths and the explicit installed fallback families.

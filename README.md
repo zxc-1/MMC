@@ -67,9 +67,9 @@ startup symptoms; a `0xC0000005` code alone does not identify a specific DLL.
 
 ## Development and packaging
 
-Windows and Linux load the bundled Inter and Source Han Sans CN typefaces for both
-widgets and plots. No system font installation is needed. macOS uses the installed
-San Francisco and PingFang SC fonts. Keep the entire `fonts/ui` directory, including
+All platforms load the bundled Frex Sans GB, Inter, and DejaVu Sans Mono typefaces for
+both widgets and plots so UI typography matches the design specification identically
+without system font installation. Keep the entire `fonts/ui` directory, including
 its licenses and provenance manifest, in distributions. Startup logs record the
 selected font families and any font-loading failures.
 

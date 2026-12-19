@@ -24,14 +24,16 @@ class FilterRules:
         geq_label: QLabel = QLabel('≥')
         geq_label.setMaximumWidth(13)
         geq_label.setMaximumHeight(29)
-        font = QFont('Segoe UI', 14)
+        font = QFont()
+        font.setPointSize(14)
         font.setBold(False)
         geq_label.setFont(font)
 
         goto_label: QLabel = QLabel('nm, go to step')
         goto_label.setMaximumWidth(99)
         goto_label.setMaximumHeight(29)
-        font = QFont('Segoe UI', 12)
+        font = QFont()
+        font.setPointSize(12)
         font.setBold(False)
         goto_label.setFont(font)
 

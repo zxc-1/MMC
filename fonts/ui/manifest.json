@@ -1,7 +1,47 @@
 {
-  "license": "SIL Open Font License 1.1",
+  "license": "SIL Open Font License 1.1 / Bitstream Vera & Public Domain (DejaVu)",
   "inter_archive_sha256": "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e",
   "files": [
+    {
+      "file": "DejaVuSansMono-Bold.ttf",
+      "size": 331536,
+      "sha256": "baada9a5172fe20886251aff0433fc38461912d5daf07287e7bee56620a8da96",
+      "version": "2.35",
+      "license": "DejaVu-LICENSE.txt",
+      "source": "https://dejavu-fonts.github.io/"
+    },
+    {
+      "file": "DejaVuSansMono.ttf",
+      "size": 340240,
+      "sha256": "602ec86b8948cfcd956482fe64f94c36c867770149ef2f791d4613f443bcecb3",
+      "version": "2.35",
+      "license": "DejaVu-LICENSE.txt",
+      "source": "https://dejavu-fonts.github.io/"
+    },
+    {
+      "file": "FrexSansGB-Bold.ttf",
+      "size": 3615812,
+      "sha256": "1f9ec1e4ad5f8ca731491a5eec7f4b1bb08ab4c43a3138e90776d3b0bc384055",
+      "version": "1.100",
+      "license": "FrexSansGB-LICENSE.txt",
+      "source": "https://gitee.com/NightFurySL2001/flex-sc"
+    },
+    {
+      "file": "FrexSansGB-Regular.ttf",
+      "size": 3627180,
+      "sha256": "825021d30f5df8cf1540fc57ff1a2d53059ca8f0b2dba864f6cf806d356853e1",
+      "version": "1.100",
+      "license": "FrexSansGB-LICENSE.txt",
+      "source": "https://gitee.com/NightFurySL2001/flex-sc"
+    },
+    {
+      "file": "FrexSansGB-SemiBold.ttf",
+      "size": 3611960,
+      "sha256": "0c02ebc2da1e432b105a6008edc927d92293fb0780ecd59fc4e011de386f3e08",
+      "version": "1.100",
+      "license": "FrexSansGB-LICENSE.txt",
+      "source": "https://gitee.com/NightFurySL2001/flex-sc"
+    },
     {
       "file": "Inter-Bold.otf",
       "size": 631880,
@@ -37,30 +77,6 @@
       "license": "Inter-LICENSE.txt",
       "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
       "archive_path": "extras/otf/Inter-SemiBold.otf"
-    },
-    {
-      "file": "SourceHanSansCN-Bold.otf",
-      "size": 8569308,
-      "sha256": "62383707c086a32f3afd5e293f34c7eff64c7fea31f579fdc6cbe34d920519a6",
-      "version": "2.005",
-      "license": "SourceHanSans-LICENSE.txt",
-      "source": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/SubsetOTF/CN/SourceHanSansCN-Bold.otf"
-    },
-    {
-      "file": "SourceHanSansCN-Medium.otf",
-      "size": 8406556,
-      "sha256": "a94e558a2fe972bee4f46bce0843abff37063fd68c33f1e7d9058f6f09432b01",
-      "version": "2.005",
-      "license": "SourceHanSans-LICENSE.txt",
-      "source": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/SubsetOTF/CN/SourceHanSansCN-Medium.otf"
-    },
-    {
-      "file": "SourceHanSansCN-Regular.otf",
-      "size": 8429224,
-      "sha256": "e2bc8a2e7f37474b774fff8db758681ece40bb6947a90d571bce9dd60671a8e4",
-      "version": "2.005",
-      "license": "SourceHanSans-LICENSE.txt",
-      "source": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/2.005R/SubsetOTF/CN/SourceHanSansCN-Regular.otf"
     }
   ]
 }
