@@ -437,6 +437,10 @@ def vector_pixmap(kind, color, size=18):
         painter.drawPolyline(QPointF(6.5 * u, 9.5 * u), QPointF(12.0 * u, 15.0 * u), QPointF(17.5 * u, 9.5 * u))
     elif kind == "chevron_up":
         painter.drawPolyline(QPointF(6.5 * u, 14.5 * u), QPointF(12.0 * u, 9.0 * u), QPointF(17.5 * u, 14.5 * u))
+    elif kind == "chevron_left":
+        painter.drawPolyline(QPointF(14.5 * u, 6.5 * u), QPointF(9.0 * u, 12.0 * u), QPointF(14.5 * u, 17.5 * u))
+    elif kind == "chevron_right":
+        painter.drawPolyline(QPointF(9.5 * u, 6.5 * u), QPointF(15.0 * u, 12.0 * u), QPointF(9.5 * u, 17.5 * u))
     elif kind == "shuffle":
         painter.drawPolyline(QPointF(16.5 * u, 4.5 * u), QPointF(20.0 * u, 8.0 * u), QPointF(16.5 * u, 11.5 * u))
         painter.drawPolyline(QPointF(16.5 * u, 12.5 * u), QPointF(20.0 * u, 16.0 * u), QPointF(16.5 * u, 19.5 * u))
@@ -513,6 +517,11 @@ def vector_pixmap(kind, color, size=18):
         painter.drawPolyline(QPointF(16.0 * u, 5.2 * u), QPointF(19.5 * u, 8.5 * u), QPointF(16.0 * u, 11.8 * u))
         painter.drawLine(QPointF(19.5 * u, 15.5 * u), QPointF(4.5 * u, 15.5 * u))
         painter.drawPolyline(QPointF(8.0 * u, 12.2 * u), QPointF(4.5 * u, 15.5 * u), QPointF(8.0 * u, 18.8 * u))
+    elif kind == "plus":
+        painter.drawLine(QPointF(5.5 * u, 12.0 * u), QPointF(18.5 * u, 12.0 * u))
+        painter.drawLine(QPointF(12.0 * u, 5.5 * u), QPointF(12.0 * u, 18.5 * u))
+    elif kind == "minus":
+        painter.drawLine(QPointF(5.5 * u, 12.0 * u), QPointF(18.5 * u, 12.0 * u))
     painter.end()
     pix.setDevicePixelRatio(scale)
     _theme_icon_cache[key] = pix
@@ -609,27 +618,27 @@ def _pill_qss(d):
     return """
 QLabel[pill="accent"] {
     background:%(accent_soft)s; color:%(accent)s; border:1px solid %(accent_border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 QLabel[pill="ok"] {
     background:%(ok_soft)s; color:%(ok)s; border:1px solid %(ok_border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 QLabel[pill="warn"] {
     background:%(warn_soft)s; color:%(warn)s; border:1px solid %(warn_border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 QLabel[pill="danger"] {
     background:%(danger_soft)s; color:%(danger)s; border:1px solid %(danger_border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 QLabel[pill="purple"] {
     background:%(purple_soft)s; color:%(purple)s; border:1px solid %(purple_border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 QLabel[pill="neutral"] {
     background:%(elevated)s; color:%(text2)s; border:1px solid %(border)s;
-    border-radius:11px; padding:2px 10px; font-size:12.5px; font-weight:500;
+    border-radius:11px; padding:0 10px; min-height:20px; font-size:12.5px; font-weight:500;
 }
 """ % d
 
@@ -699,7 +708,7 @@ QFrame#modeStrip, QFrame#refModeStrip {
 }
 QFrame#modeStrip QPushButton, QFrame#refModeStrip QPushButton {
     color:%(text2)s; background:transparent; border:1px solid transparent; border-radius:7px;
-    font-weight:400; font-size:13.5px; min-height:32px; padding:0 14px;
+    font-weight:400; font-size:13.5px; min-height:28px; max-height:30px; padding:0 14px; outline:none;
 }
 QFrame#modeStrip QPushButton:hover:!checked, QFrame#refModeStrip QPushButton:hover:!checked {
     color:%(text1)s; background:%(hover)s;
@@ -745,7 +754,7 @@ QScrollArea, QScrollArea > QWidget > QWidget { background:transparent; border:0;
 /* Standard Buttons (38px, 7px radius) & Primary Action Buttons (46px) */
 QPushButton {
     background:%(surface)s; border:1px solid %(border_strong)s; color:%(text1)s;
-    font-size:14px; padding:0 14px; border-radius:7px; min-height:36px; font-weight:500;
+    font-size:14px; padding:0 14px; border-radius:7px; min-height:36px; font-weight:500; outline:none;
 }
 QPushButton:hover { background:%(hover)s; border-color:%(border_strong)s; }
 QPushButton:pressed { background:%(selected)s; border-color:%(accent_border)s; }
@@ -789,7 +798,7 @@ QPushButton#delete_data_button:hover {
     background:%(danger_soft)s; border-color:%(danger_border)s; color:%(danger)s;
 }
 QFrame#recordButtons QPushButton {
-    min-height:34px; max-height:34px; padding:0 12px; font-size:13px; border-radius:7px;
+    min-height:32px; max-height:32px; padding:0 12px; font-size:13px; border-radius:7px;
     border:1px solid %(border)s;
 }
 QPushButton:disabled, QPushButton#primary:disabled, QPushButton#softPrimary:disabled,
@@ -824,7 +833,10 @@ QComboBox QAbstractItemView {
     outline:0; padding:4px;
 }
 QComboBox[compact="true"] {
-    min-height:34px; max-height:34px; font-size:13px; padding:0 10px;
+    min-height:32px; max-height:34px; font-size:13px; padding:0 10px;
+}
+QSpinBox[compact="true"], QDoubleSpinBox[compact="true"] {
+    min-height:32px; max-height:34px; font-size:13px; padding:0 8px;
 }
 QAbstractSpinBox[compactSpin="true"], QDoubleSpinBox[compactSpin="true"] {
     padding:0 6px; font-size:13px;
@@ -844,7 +856,7 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow { image:url("%(chev_up)s"); width:1
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow { image:url("%(chev_down)s"); width:11px; height:11px; }
 
 /* Checkboxes & Radios */
-QCheckBox, QRadioButton { spacing:8px; font-size:13.5px; color:%(text1)s; font-weight:400; }
+QCheckBox, QRadioButton { spacing:8px; font-size:13.5px; color:%(text1)s; font-weight:400; outline:none; }
 QCheckBox::indicator { width:17px; height:17px; image:url("%(chk_off)s"); }
 QCheckBox::indicator:checked { image:url("%(chk_on)s"); }
 QCheckBox::indicator:disabled { image:url("%(chk_off_dis)s"); }
@@ -880,9 +892,9 @@ QLabel#runHint[confirmed="true"] { color:%(accent)s; }
 QFrame#statistics {
     background:transparent; border:0; border-bottom:1px solid %(border)s;
 }
-QFrame#statistics QLabel#wavelength { font-size:30px; font-weight:500; color:%(accent)s; }
-QFrame#statistics QLabel#electric { font-size:30px; font-weight:500; color:%(text1)s; }
-QFrame#statistics QLabel#measure { font-size:30px; font-weight:500; color:%(text1)s; }
+QFrame#statistics QLabel#wavelength { font-size:29px; font-weight:400; color:%(accent)s; }
+QFrame#statistics QLabel#electric { font-size:29px; font-weight:400; color:%(text1)s; }
+QFrame#statistics QLabel#measure { font-size:29px; font-weight:400; color:%(text1)s; }
 QFrame#statistics QLabel#key { color:%(text2)s; font-size:12.5px; font-weight:400; }
 QFrame#statistics QLabel#unit { color:%(text2)s; font-size:14px; font-weight:400; }
 QFrame#rule { background:%(border)s; border:none; }
@@ -891,15 +903,16 @@ QFrame#rule { background:%(border)s; border:none; }
 QFrame#progress QLabel#heading { font-size:14px; font-weight:500; }
 QFrame#progress QLabel#number { font-size:14px; font-weight:500; color:%(text1)s; }
 QFrame#progress QLabel#heading[completed="true"] { color:%(ok)s; }
-QFrame#controls QPushButton { min-height:46px; max-height:46px; font-size:14px; border-radius:8px; padding:0 8px; }
+QFrame#controls QPushButton { min-height:44px; max-height:46px; font-size:13.5px; border-radius:8px; padding:0 10px; }
 QProgressBar { border:0; background:%(sunken)s; border-radius:3.5px; text-align:center; }
 QProgressBar::chunk { background:%(accent_solid)s; border-radius:3.5px; }
 QProgressBar[completed="true"]::chunk { background:%(ok)s; }
 
 /* Tables & Tabs */
 QTabWidget::pane { border:0; background:transparent; }
+QTabBar { outline:none; }
 QTabBar::tab {
-    border:0; border-bottom:2.5px solid transparent; font-size:14.5px;
+    border:0; border-bottom:2.5px solid transparent; font-size:14.5px; outline:none;
     color:%(text2)s; background:transparent; font-weight:400; margin:0 14px; padding:16px 0 14px 0;
 }
 QTabBar::tab:first { margin-left:22px; }
@@ -915,7 +928,7 @@ QFrame#runBar QPushButton#link[checkable="true"]:checked {
 }
 QFrame#runBar QLabel#planCount, QFrame#planBar QLabel#planCount {
     color:%(accent)s; background:%(accent_soft)s; border:1px solid %(accent_border)s;
-    font-size:12px; font-weight:500; border-radius:10px; padding:2px 9px;
+    font-size:12px; font-weight:500; border-radius:10px; padding:0 9px; min-height:20px;
 }
 QFrame#runBar QPushButton#locateBtn {
     background:transparent; border:none; color:%(text2)s; padding:4px 8px;
@@ -932,7 +945,7 @@ QTableView, QTableWidget {
 QTableView::item, QTableWidget::item {
     border:0; border-bottom:1px solid %(border_subtle)s; padding:4px 8px;
 }
-QTableView[aligned="true"]::item { padding:0 6px 0 20px; }
+QTableView[aligned="true"]::item { padding:0 6px 0 14px; }
 QTableView::item:hover:!selected, QTableWidget::item:hover:!selected { background:%(hover)s; }
 QTableView::item:selected, QTableWidget::item:selected { background:%(selected)s; }
 QHeaderView::section, QTableCornerButton::section {
@@ -946,7 +959,17 @@ QToolBar { background:transparent; border:none; spacing:4px; }
 QToolBar::separator { background:%(border)s; margin:7px 6px; width:1px; }
 QToolButton {
     background:transparent; border:1px solid transparent; border-radius:6px;
-    padding:4px 6px; color:%(text2)s; font-size:12.5px; font-weight:500;
+    padding:1px 6px; color:%(text2)s; font-size:12.5px; font-weight:500; outline:none;
+}
+QToolButton[iconRowBtn="true"] {
+    background:%(surface)s; border:1px solid %(border)s; border-radius:7px;
+    padding:0; min-width:28px; min-height:28px;
+}
+QToolButton[iconRowBtn="true"]:hover:enabled {
+    background:%(hover)s; border-color:%(border_strong)s;
+}
+QToolButton[iconRowBtn="true"]:disabled {
+    background:%(elevated)s; border-color:%(border_subtle)s;
 }
 QToolButton:hover { background:%(hover)s; color:%(text1)s; }
 QToolButton:checked { background:%(accent_soft)s; border-color:%(accent_border)s; color:%(accent)s; }
@@ -1008,7 +1031,7 @@ QLabel#listName { font-weight:500; font-size:14.5px; color:%(text1)s; }
 QLabel#recipeName { color:%(text1)s; font-size:19px; font-weight:500; }
 QLabel#version {
     font-size:12px; font-weight:400; color:%(text2)s; background:%(elevated)s;
-    border:1px solid %(border)s; border-radius:6px; padding:1px 8px;
+    border:1px solid %(border)s; border-radius:6px; padding:0 8px;
 }
 QLabel#bandHead {
     color:%(text2)s; background:%(elevated)s; border-bottom:1px solid %(border)s;
@@ -1019,7 +1042,7 @@ QFrame#bandTable { background:%(surface)s; border:1px solid %(border)s; border-r
 QFrame#angles { background:transparent; border:0; }
 QPushButton#angle {
     background:%(accent_soft)s; color:%(accent)s; border:1px solid %(accent_border)s;
-    padding:3px 11px; font-size:12.5px; font-weight:500; border-radius:6px; min-height:28px; max-height:28px;
+    padding:0 11px; font-size:12.5px; font-weight:500; border-radius:6px; min-height:26px; max-height:28px; outline:none;
 }
 QPushButton#angle:hover { background:%(selected)s; border-color:%(accent)s; }
 QPushButton#link { background:transparent; color:%(accent)s; border:0; padding:3px 8px; min-height:26px; font-weight:500; }
@@ -1087,17 +1110,17 @@ QPushButton#pageNavBtn:hover { background:%(hover)s; border-color:%(border_stron
 QPushButton#pageNavBtn:disabled { background:%(elevated)s; color:%(text3)s; border-color:%(border_subtle)s; }
 QPushButton#cornerAction {
     background:%(surface)s; border:1px solid %(border_strong)s; color:%(text1)s;
-    border-radius:7px; min-height:32px; max-height:32px; padding:0 12px; font-size:13px; font-weight:500;
+    border-radius:7px; min-height:30px; max-height:32px; padding:0 12px; font-size:13px; font-weight:500; outline:none;
 }
 QPushButton#cornerAction:hover { background:%(hover)s; }
 QPushButton#cornerAction:disabled { background:%(elevated)s; color:%(text3)s; border-color:%(border)s; }
-QPushButton#link { background:transparent; border:none; padding:3px 8px; min-height:26px; color:%(accent)s; font-weight:500; font-size:13px; }
+QPushButton#link { background:transparent; border:none; padding:2px 8px; min-height:26px; color:%(accent)s; font-weight:500; font-size:13px; outline:none; }
 QPushButton#link:hover { background:%(accent_soft)s; border-radius:6px; }
 QPushButton#link:disabled { color:%(text3)s; }
 QFrame#metrics { background:%(sunken)s; border:1px solid %(border)s; border-radius:8px; }
 QPushButton#metric {
     border:1px solid transparent; background:transparent; color:%(text2)s;
-    border-radius:6px; padding:3px 9px; min-height:26px; max-height:28px; font-weight:400; font-size:13px;
+    border-radius:6px; padding:0 12px; min-height:26px; max-height:28px; font-weight:400; font-size:13px; outline:none;
 }
 QPushButton#metric:hover:!checked { color:%(text1)s; background:%(hover)s; }
 QPushButton#metric:checked {
@@ -1163,9 +1186,9 @@ QLabel#deviceCaption { font-size:12.5px; color:%(text2)s; font-weight:400; }
 QLabel#deviceStrong { font-size:14px; font-weight:500; color:%(text1)s; }
 QLabel#deviceBadge {
     background:%(accent_soft)s; color:%(accent)s; border:1px solid %(accent_border)s;
-    padding:2px 10px; border-radius:10px; font-size:12px; font-weight:500;
+    padding:0 10px; border-radius:10px; font-size:12px; font-weight:500;
 }
-QLabel#calWaveValue { font-size:28px; font-weight:500; color:%(accent)s; }
+QLabel#calWaveValue { font-size:28px; font-weight:400; color:%(accent)s; }
 QLabel#calTitle { font-size:16px; font-weight:500; color:%(text1)s; }
 QLabel#checkIdx { font-size:12px; color:%(text3)s; font-weight:400; }
 QLabel#footerStatus, QLabel#errorText { font-size:13px; font-weight:500; color:%(warn)s; }
@@ -1234,7 +1257,7 @@ QFrame#dialogFooter {
 }
 QPushButton {
     background:%(surface)s; border:1px solid %(border_strong)s; color:%(text1)s;
-    font-size:13.5px; padding:0 16px; border-radius:7px; min-height:38px; font-weight:500;
+    font-size:13.5px; padding:0 16px; border-radius:7px; min-height:36px; font-weight:500; outline:none;
 }
 QPushButton:hover { background:%(hover)s; border-color:%(border_strong)s; }
 QPushButton#primary, QPushButton#enable, QPushButton#acc_button {
@@ -1252,11 +1275,11 @@ QPushButton#dangerSolid {
 }
 QPushButton#dangerSolid:hover { background:%(stop_hover)s; border-color:%(stop_hover)s; }
 QPushButton#mutedLink {
-    background:transparent; color:%(text2)s; border:0; padding:2px 6px; min-height:28px; font-weight:500;
+    background:transparent; color:%(text2)s; border:0; padding:0 8px; min-height:28px; font-weight:500; outline:none;
 }
 QPushButton#mutedLink:hover { color:%(text1)s; background:%(hover)s; border-radius:6px; }
 QPushButton#disclose, QPushButton#link {
-    background:transparent; color:%(accent)s; border:0; padding:2px 4px; min-height:24px; font-weight:500;
+    background:transparent; color:%(accent)s; border:0; padding:0 8px; min-height:24px; font-weight:500; outline:none;
 }
 QPushButton#disclose:hover, QPushButton#link:hover { background:%(accent_soft)s; border-radius:5px; }
 QPushButton:disabled, QPushButton#primary:disabled, QPushButton#enable:disabled, QPushButton#acc_button:disabled {
@@ -1266,6 +1289,9 @@ QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox {
     background:%(surface)s; color:%(text1)s; border:1px solid %(border)s;
     border-radius:7px; padding:0 11px; min-height:38px; font-size:13.5px; font-weight:400;
     selection-background-color:%(accent_solid)s; selection-color:#FFFFFF;
+}
+QSpinBox[compact="true"], QDoubleSpinBox[compact="true"] {
+    min-height:32px; max-height:34px; font-size:13px; padding:0 8px;
 }
 QAbstractSpinBox[compactSpin="true"], QDoubleSpinBox[compactSpin="true"] {
     padding:0 6px; font-size:13px;
@@ -1283,7 +1309,7 @@ QComboBox QAbstractItemView {
     background:%(surface)s; color:%(text1)s; border:1px solid %(border_strong)s;
     selection-background-color:%(selected)s; selection-color:%(accent)s; outline:0; padding:4px;
 }
-QCheckBox, QRadioButton { spacing:8px; font-size:13.5px; color:%(text1)s; }
+QCheckBox, QRadioButton { spacing:8px; font-size:13.5px; color:%(text1)s; outline:none; }
 QCheckBox::indicator { width:17px; height:17px; image:url("%(chk_off)s"); }
 QCheckBox::indicator:checked { image:url("%(chk_on)s"); }
 QCheckBox::indicator:disabled { image:url("%(chk_off_dis)s"); }
@@ -1307,15 +1333,27 @@ QFrame#modeStrip {
 }
 QFrame#modeStrip QPushButton {
     color:%(text2)s; background:transparent; border:1px solid transparent; border-radius:6px;
-    font-weight:400; font-size:13px; min-height:28px; padding:0 12px;
+    font-weight:400; font-size:13.5px; min-height:28px; max-height:30px; padding:0 14px; outline:none;
 }
 QFrame#modeStrip QPushButton:hover:!checked { color:%(text1)s; background:%(hover)s; }
 QFrame#modeStrip QPushButton:checked {
     color:%(accent)s; background:%(surface)s; border:1px solid %(border)s; font-weight:500;
 }
+QTabBar { outline:none; }
 QTabBar::tab {
-    border:0; border-bottom:2.5px solid transparent; color:%(text2)s;
+    border:0; border-bottom:2.5px solid transparent; color:%(text2)s; outline:none;
     padding:10px 4px; margin:0 12px; font-size:13.5px; font-weight:400;
+}
+QToolButton { outline:none; }
+QToolButton[iconRowBtn="true"] {
+    background:%(surface)s; border:1px solid %(border)s; border-radius:7px;
+    padding:0; min-width:28px; min-height:28px;
+}
+QToolButton[iconRowBtn="true"]:hover:enabled {
+    background:%(hover)s; border-color:%(border_strong)s;
+}
+QToolButton[iconRowBtn="true"]:disabled {
+    background:%(elevated)s; border-color:%(border_subtle)s;
 }
 QTabBar::tab:selected { color:%(accent)s; border-bottom:2.5px solid %(accent)s; font-weight:500; }
 QTableView, QTableWidget {

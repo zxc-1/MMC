@@ -17,7 +17,7 @@ class ExitPosition(QDialog):
         self.host = host
         self.jobs = getattr(host.station_controls, "jobs", None)
         self.setWindowTitle("MMC  ·  退出回位")
-        self.setFixedWidth(536)
+        self.setMinimumWidth(548)
         self._badge_shape = "corner_down_right"
         self._badge_tone = "warn"
 
@@ -118,6 +118,7 @@ class ExitPosition(QDialog):
         self.cancel = QPushButton("取消")
         self.park = QPushButton("回位并退出")
         self.park.setObjectName("primary")
+        self.park.setLayoutDirection(Qt.RightToLeft)
         self.skip.clicked.connect(self.accept)
         self.cancel.clicked.connect(self.reject)
         self.park.clicked.connect(self.start)

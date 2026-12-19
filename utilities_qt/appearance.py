@@ -25,19 +25,20 @@ _VECTOR_SHAPES = frozenset({
     "ruler", "alert", "close", "refresh", "corner_down_right", "radio_signal",
     "zoom_in", "zoom_out", "check_circle", "stop_square", "stop_outline",
     "more", "arrow_up", "arrow_down", "arrow_left", "arrow_right",
-    "back", "backward", "forward", "edit",
+    "back", "backward", "forward", "edit", "plus", "minus",
     "git_compare", "send", "eye", "external_link", "lock",
-    "check", "chevron_down", "chevron_up", "shuffle", "box", "loader", "pause_circle", "target",
+    "check", "chevron_down", "chevron_up", "chevron_left", "chevron_right",
+    "shuffle", "box", "loader", "pause_circle", "target",
     "book", "calculator", "info_circle", "chart_line", "shield_check", "arrow_left_right",
 })
 
 
 @lru_cache(maxsize=256)
 def _tinted(shape, color, gap):
-    """Color the transparent 2x symbol without stretching its strokes."""
+    """Color the transparent 2x symbol while preserving 2x DPI crispness and symmetric framing."""
     if shape in _VECTOR_SHAPES:
         from utilities_qt import theme
-        base = theme.vector_pixmap(shape, color, 18)
+        base = theme.vector_pixmap(shape, color, 16)
         if not gap:
             return base
         raw_w, raw_h = base.width(), base.height()
@@ -48,6 +49,7 @@ def _tinted(shape, color, gap):
         base_nodpr.setDevicePixelRatio(1)
         painter.drawPixmap(0, 0, base_nodpr)
         painter.end()
+        image.setDevicePixelRatio(2)
         return image
     art_dir = _art_dir()
     mask = QPixmap(str(art_dir / (shape + ".png")))
@@ -60,6 +62,7 @@ def _tinted(shape, color, gap):
     painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
     painter.fillRect(image.rect(), QColor(color))
     painter.end()
+    image.setDevicePixelRatio(2)
     return image
 
 
@@ -71,19 +74,15 @@ def glyph(shape, color="#ffffff", gap=0):
     return icon
 
 
-def action_icon(button, name, color=None, gap=5):
-    """Qt adds two pixels between an icon and its caption."""
+def action_icon(button, name, color=None, gap=1):
+    """Attach crisp 2x icon with minimal symmetric gap so button captions stay centered."""
     from utilities_qt import theme
     color = color or theme.palette()["icon"]
-    pix = _tinted(name, color, gap)
-    dpr = int(round(pix.devicePixelRatio())) or 1
-    raw_w = pix.width() if dpr == 1 else int(pix.width())
-    raw_h = pix.height() if dpr == 1 else int(pix.height())
-    button.setIcon(glyph(name, color, gap))
-    if dpr > 1:
-        button.setIconSize(QSize(raw_w // dpr, raw_h // dpr))
-    else:
-        button.setIconSize(QSize(raw_w // 2, raw_h // 2))
+    eff_gap = 0 if not button.text().strip() else min(max(int(gap), 0), 1)
+    pix = _tinted(name, color, eff_gap)
+    dpr = max(1, int(round(pix.devicePixelRatio())))
+    button.setIcon(glyph(name, color, eff_gap))
+    button.setIconSize(QSize(pix.width() // dpr, pix.height() // dpr))
 
 
 def artwork(name):
@@ -118,7 +117,7 @@ def fit(button, title):
 def device_manager(w):
     from utilities_qt import theme
     d = w.dmw
-    apply_dmw_qss = lambda: d.setStyleSheet(font_rule() + theme.qss_dialog() + theme.qss_main())
+    apply_dmw_qss = lambda: d.setStyleSheet(font_rule() + theme.qss_main() + theme.qss_dialog())
     apply_dmw_qss()
     theme.subscribe(apply_dmw_qss)
     d.destroyed.connect(lambda: theme.unsubscribe(apply_dmw_qss))
@@ -186,12 +185,12 @@ def main_window(w):
     for layout in (w.verticalLayout_12, w.verticalLayout_7):
         layout.setContentsMargins(10, 4, 10, 7)
     w.main_drive_area_collap.setText("收起")
+    p = theme.palette()
     for rule in (w.line_2, w.line_7, w.line_9):
-        rule.setStyleSheet("color:#dfe5ef;")
+        rule.setStyleSheet(f"color:{p['border']};")
     for splitter in (w.splitter, w.splitter_2):
         splitter.setChildrenCollapsible(False)
         splitter.setHandleWidth(10)
-    p = theme.palette()
     for menu, title, icon in (
         (w.menuFile, "文件", "report"),
         (w.menuEdit, "编辑", "route"),

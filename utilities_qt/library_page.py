@@ -702,8 +702,10 @@ class LibraryPage(QWidget):
         title_col.addWidget(self.subtitle)
 
         self.compare = button("版本对比")
+        self.compare.setMinimumWidth(110)
         self.compare.clicked.connect(lambda: self.perform(self.recipe.compare_versions))
         self.copy_button = button("复制修订")
+        self.copy_button.setMinimumWidth(110)
         self.copy_button.clicked.connect(lambda: self.create(False))
         self.more_button = options()
         self.more_button.setIcon(glyph("more", p["icon"]))
@@ -740,7 +742,7 @@ class LibraryPage(QWidget):
         self.retire_btn = button("停用配方", "mutedLink")
         self.retire_btn.clicked.connect(self.retire_action.trigger)
         self.cancel_btn = button("取消编辑")
-        self.cancel_btn.setFixedWidth(96)
+        self.cancel_btn.setMinimumWidth(98)
         self.cancel_btn.clicked.connect(self.cancel_action.trigger)
         self.cancel_btn.hide()
 
@@ -758,7 +760,7 @@ class LibraryPage(QWidget):
         action_icon(self.publish_button, "send", "#FFFFFF")
 
         for act_btn in (self.save_button, self.trial_button, self.publish_button):
-            act_btn.setFixedWidth(112)
+            act_btn.setMinimumWidth(112)
 
         self.right_footer = footer(
             self.unverified_pill, self.summary,

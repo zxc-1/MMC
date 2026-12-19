@@ -24,7 +24,7 @@ class StartConfirmation(QDialog):
         self.setWindowTitle("MMC · 确认三轴起点")
         self.setObjectName("startReference")
         self.setWindowModality(Qt.WindowModal)
-        self.setMinimumWidth(568)
+        self.setMinimumWidth(596)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)

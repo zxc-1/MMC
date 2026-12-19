@@ -48,3 +48,54 @@ class Typography(WindowCase):
         self.assertIn(canvas.axes.xaxis.label.get_fontname(), ("Frex Sans GB VF", "Frex Sans GB", "Inter"))
         for tick in canvas.axes.get_xticklabels():
             self.assertIn(tick.get_fontname(), ("Frex Sans GB VF", "Frex Sans GB", "Inter"))
+
+    def test_buttons_remain_unclipped_and_centered_across_pages(self):
+        from PyQt5.QtGui import QImage
+        from PyQt5.QtWidgets import QPushButton
+
+        w = self.boot()
+        w.resize(1536, 960)
+        self.app.processEvents()
+        ws = w.workspace
+
+        checked_buttons = []
+        for page_idx in (0, 1, 2, 3):
+            ws.show_page(page_idx)
+            self.app.processEvents()
+            root = ws.extra[page_idx] if page_idx else ws.work
+            for btn in root.findChildren(QPushButton):
+                if not btn.isVisible() or btn.width() < 24 or btn.height() < 22:
+                    continue
+                txt = btn.text().strip()
+                if not txt:
+                    continue
+                checked_buttons.append((page_idx, txt, btn))
+                fm = btn.fontMetrics()
+                icon_w = (btn.iconSize().width() + 4) if not btn.icon().isNull() else 0
+                self.assertGreaterEqual(
+                    btn.width(),
+                    fm.horizontalAdvance(txt) + icon_w + 8,
+                    f"Button {txt!r} on page {page_idx} is too narrow ({btn.width()}px)",
+                )
+                # Verify vertical ink balance on bordered action buttons
+                if btn.height() >= 34 and btn.objectName() not in ("link", "mutedLink", "locateBtn"):
+                    img = btn.grab().toImage().convertToFormat(QImage.Format_ARGB32)
+                    dpr = btn.devicePixelRatioF()
+                    pad_y = max(3, int(round(3 * dpr)))
+                    pad_x = max(4, int(round(4 * dpr)))
+                    bg = img.pixelColor(pad_x, pad_y)
+                    ys = [
+                        yy for yy in range(pad_y, img.height() - pad_y)
+                        for xx in range(pad_x, img.width() - pad_x)
+                        if (abs(img.pixelColor(xx, yy).red() - bg.red())
+                            + abs(img.pixelColor(xx, yy).green() - bg.green())
+                            + abs(img.pixelColor(xx, yy).blue() - bg.blue())) > 45
+                    ]
+                    if ys:
+                        top_m = min(ys) / dpr
+                        bot_m = ((img.height() - 1) - max(ys)) / dpr
+                        self.assertLessEqual(
+                            abs(bot_m - top_m), 2.5,
+                            f"Button {txt!r} on page {page_idx} off-center vertically: top={top_m:.1f}, bot={bot_m:.1f}",
+                        )
+        self.assertGreaterEqual(len(checked_buttons), 12)

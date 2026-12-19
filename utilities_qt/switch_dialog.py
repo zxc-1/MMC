@@ -54,7 +54,7 @@ class SwitchDialog(QDialog):
         self.recipe = recipe
         self.setWindowTitle("MMC  ·  光路切换确认")
         self.setWindowModality(Qt.WindowModal)
-        self.setFixedWidth(532)
+        self.setMinimumWidth(544)
         self.token = None
         self._head_shape = "shuffle"
 

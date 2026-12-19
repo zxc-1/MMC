@@ -205,7 +205,7 @@ class WavelengthPanel(QFrame):
             textcoords="offset points",
             fontsize=9.5,
             color=p["ok"],
-            weight="bold",
+            weight=600,
             va="top",
             ha="left",
             **kw,

@@ -109,6 +109,7 @@ class DevicePage(QWidget):
 
         self.system_ports = _button("查看系统串口", self.list_ports)
         self.system_ports.setFixedHeight(34)
+        self.system_ports.setMinimumWidth(132)
 
         # Right Card Footer
         self.footer = _frame("deviceFooter")
@@ -118,8 +119,8 @@ class DevicePage(QWidget):
         self.footer_row.setSpacing(10)
         self.save_button = _button("另存档案", self.save_profile)
         self.apply_button = _button("核验并载入", self.verify, "primary")
-        self.save_button.setFixedWidth(114)
-        self.apply_button.setFixedWidth(128)
+        self.save_button.setMinimumWidth(118)
+        self.apply_button.setMinimumWidth(138)
         self.footer_row.addWidget(self.save_button)
         self.footer_row.addWidget(self.apply_button)
 

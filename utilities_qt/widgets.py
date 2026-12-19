@@ -62,7 +62,7 @@ class ColumnLayout(QObject):
         header = table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setMinimumSectionSize(44)
-        header.setStyleSheet("QHeaderView::section {padding:0 4px 0 20px;}")
+        header.setStyleSheet("QHeaderView::section {padding:0 6px 0 14px;}")
         header.setSectionResizeMode(QHeaderView.Fixed)
         header.sectionCountChanged.connect(self.fit)
         table.viewport().installEventFilter(self)

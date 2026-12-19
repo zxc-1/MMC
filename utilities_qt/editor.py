@@ -76,24 +76,40 @@ class Rows(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setMinimumHeight(180)
         layout.addWidget(self.table)
+        from PyQt5.QtCore import QSize
+        from utilities_qt import theme
+        from utilities_qt.appearance import glyph
         self.add, self.drop, self.up, self.down = (QToolButton() for _ in range(4))
-        for button, text, tip, handler in (
-            (self.add, "＋", "新增", self._add), (self.drop, "−", "删除", self._drop),
-            (self.up, "↑", "上移", lambda: self._move(-1)),
-            (self.down, "↓", "下移", lambda: self._move(1)),
-        ):
-            button.setText(text)
+        self._row_btns = (
+            (self.add, "plus", "新增", self._add),
+            (self.drop, "minus", "删除", self._drop),
+            (self.up, "arrow_up", "上移", lambda: self._move(-1)),
+            (self.down, "arrow_down", "下移", lambda: self._move(1)),
+        )
+        for button, shape, tip, handler in self._row_btns:
+            button.setProperty("iconRowBtn", True)
             button.setToolTip(tip + title)
             button.setAccessibleName(button.toolTip())
-            button.setFixedSize(29, 29)
+            button.setFixedSize(30, 30)
+            button.setIconSize(QSize(15, 15))
+            button.setCursor(Qt.PointingHandCursor)
             button.clicked.connect(handler)
             actions.addWidget(button)
+        self.apply_theme()
+        theme.bind(self, self.apply_theme)
         for row in initial:
             self._append(row)
         self.table.currentCellChanged.connect(self._refresh)
         if initial:
             self.table.setCurrentCell(0, 0)
         self._refresh()
+
+    def apply_theme(self):
+        from utilities_qt import theme
+        from utilities_qt.appearance import glyph
+        p = theme.palette()
+        for button, shape, _, _ in getattr(self, "_row_btns", ()):
+            button.setIcon(glyph(shape, p["text1"]))
 
     def _refresh(self):
         row = self.table.currentRow()

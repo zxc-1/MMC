@@ -4,48 +4,48 @@
   "files": [
     {
       "file": "DejaVuSansMono-Bold.ttf",
-      "size": 331536,
-      "sha256": "baada9a5172fe20886251aff0433fc38461912d5daf07287e7bee56620a8da96",
+      "size": 326992,
+      "sha256": "6e03939aa1ad669f656744d947f9d38b11a8847f74957dac6dbe77a7d81129da",
       "version": "2.35",
       "license": "DejaVu-LICENSE.txt",
       "source": "https://dejavu-fonts.github.io/"
     },
     {
       "file": "DejaVuSansMono.ttf",
-      "size": 340240,
-      "sha256": "602ec86b8948cfcd956482fe64f94c36c867770149ef2f791d4613f443bcecb3",
+      "size": 335708,
+      "sha256": "23abb3474678f87b69b8f6b38b1e4d990a3a162f1cb46455b82c43609ded8ff7",
       "version": "2.35",
       "license": "DejaVu-LICENSE.txt",
       "source": "https://dejavu-fonts.github.io/"
     },
     {
       "file": "FrexSansGB-Bold.ttf",
-      "size": 3615812,
-      "sha256": "1f9ec1e4ad5f8ca731491a5eec7f4b1bb08ab4c43a3138e90776d3b0bc384055",
+      "size": 3615788,
+      "sha256": "f46bd1348045062a6cbe868395febe792975153516472fe22c8ebd0e0022d1c3",
       "version": "1.100",
       "license": "FrexSansGB-LICENSE.txt",
       "source": "https://gitee.com/NightFurySL2001/flex-sc"
     },
     {
       "file": "FrexSansGB-Regular.ttf",
-      "size": 3627180,
-      "sha256": "825021d30f5df8cf1540fc57ff1a2d53059ca8f0b2dba864f6cf806d356853e1",
+      "size": 3627144,
+      "sha256": "af8df54af6ea1fcbc3e9d17f2e0b0bd354836c030407d9537c702d0a01d064b3",
       "version": "1.100",
       "license": "FrexSansGB-LICENSE.txt",
       "source": "https://gitee.com/NightFurySL2001/flex-sc"
     },
     {
       "file": "FrexSansGB-SemiBold.ttf",
-      "size": 3611960,
-      "sha256": "0c02ebc2da1e432b105a6008edc927d92293fb0780ecd59fc4e011de386f3e08",
+      "size": 3611880,
+      "sha256": "61db0c91d02f2767bb80f72bec3e90a4349e42b78a7a766028f7ef76759dc3a3",
       "version": "1.100",
       "license": "FrexSansGB-LICENSE.txt",
       "source": "https://gitee.com/NightFurySL2001/flex-sc"
     },
     {
       "file": "Inter-Bold.otf",
-      "size": 631880,
-      "sha256": "9fc6261e817d0b1b2bf1953d8799bb1c837d11aeebbf83ae352e7b4d6de6425d",
+      "size": 631904,
+      "sha256": "d84b214b9d804a862b0ce413b12d7b9c6f484ec64e2ed98df33b978ef2bcdd44",
       "version": "4.1",
       "license": "Inter-LICENSE.txt",
       "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
@@ -53,8 +53,8 @@
     },
     {
       "file": "Inter-Medium.otf",
-      "size": 627988,
-      "sha256": "6c222ed2c3660524dd0c14fb745e00fee65c5361ab28f60fba6730bf4e648763",
+      "size": 628024,
+      "sha256": "7ea62de67ecd895faf18c99c50d6be23d1810016403ca1830801fcbbb125ed3f",
       "version": "4.1",
       "license": "Inter-LICENSE.txt",
       "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
@@ -63,7 +63,7 @@
     {
       "file": "Inter-Regular.otf",
       "size": 609600,
-      "sha256": "d4f2b9e148059a15f014cb0f0b8fea8cd11bfa447dd483bedf1b0adc0e2ba799",
+      "sha256": "04bdc49e98f5272a920ff68464e86b68858329525ff850fa1e3618f26315cb6a",
       "version": "4.1",
       "license": "Inter-LICENSE.txt",
       "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",
@@ -71,8 +71,8 @@
     },
     {
       "file": "Inter-SemiBold.otf",
-      "size": 629912,
-      "sha256": "0a4d30778fa2dc239368d90fd854b88b27e7ede737450da72686a90eca66f02c",
+      "size": 629904,
+      "sha256": "e79841a0c453ae3b362a90fc2fe46593662e15ab871e1a142e10116f5a33c547",
       "version": "4.1",
       "license": "Inter-LICENSE.txt",
       "source": "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip",

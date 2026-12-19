@@ -41,14 +41,14 @@ def _load_fonts():
 def _families():
     available = set(QFontDatabase().families())
     plot_fonts = {font.name for font in font_manager.fontManager.ttflist}
-    primary = (
+    cjk = (
         "Frex Sans GB VF" if "Frex Sans GB VF" in available
         else ("Frex Sans GB" if "Frex Sans GB" in available else None)
     )
-    if primary and "Inter" in available:
-        plot_primary = "Frex Sans GB VF" if "Frex Sans GB VF" in plot_fonts else primary
-        plot_pair = (plot_primary, "Inter") if plot_primary in plot_fonts else ("Inter",)
-        return (primary, "Inter"), plot_pair
+    if cjk and "Inter" in available:
+        plot_cjk = "Frex Sans GB VF" if "Frex Sans GB VF" in plot_fonts else cjk
+        plot_pair = (plot_cjk, "Inter") if plot_cjk in plot_fonts else ("Inter",)
+        return ("Inter", cjk), plot_pair
     # A damaged font folder should not prevent instrument startup. Report the
     # problem and select an installed sans-serif family, never an implicit alias.
     candidates = (

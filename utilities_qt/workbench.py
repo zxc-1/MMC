@@ -809,18 +809,18 @@ class Workspace(QObject):
             b.setMaximumSize(16777215, 46)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.setCursor(Qt.PointingHandCursor)
-            b.setIcon(glyph("start", "#FFFFFF", gap=6))
-            b.setIconSize(QSize(20, 16))
+            action_icon(b, "start", "#FFFFFF")
             actions.addWidget(b, 1)
 
         # Recipe Live Run buttons sit inside the live card footer (below 总进度)
         self.live_actions_row.setSpacing(8)
         for b in (r.pause, r.check_switch, r.back, r.show_report, self.run_stop):
-            b.setMinimumSize(0, 46)
+            b.setMinimumSize(72 if b is self.run_stop else 0, 44)
             b.setMaximumSize(16777215, 46)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
             b.setCursor(Qt.PointingHandCursor)
-            self.live_actions_row.addWidget(b, 115 if b in (self.run_stop, r.back) else 195)
+            stretch = 90 if b is r.back else (130 if b is self.run_stop else 206)
+            self.live_actions_row.addWidget(b, stretch)
 
         r.pause.setObjectName("")
         r.pause.setText("暂停采集")
@@ -1475,8 +1475,8 @@ class Workspace(QObject):
         self.pol, self.band = QComboBox(), QComboBox()
         for cb in (self.pol, self.band):
             cb.setProperty("compact", True)
-            cb.setFixedWidth(114)
-            cb.currentTextChanged.connect(lambda text, box=cb: box.setFixedWidth(
+            cb.setMinimumWidth(114)
+            cb.currentTextChanged.connect(lambda text, box=cb: box.setMinimumWidth(
                 max(114, box.fontMetrics().horizontalAdvance(text) + 46)))
             row.addWidget(cb)
             cb.currentIndexChanged.connect(self.filter_plan)
@@ -1518,7 +1518,9 @@ class Workspace(QObject):
         self.run_pol, self.run_band, self.state_filter = QComboBox(), QComboBox(), QComboBox()
         for cb in (self.run_pol, self.run_band, self.state_filter):
             cb.setProperty("compact", True)
-            cb.setFixedWidth(108)
+            cb.setMinimumWidth(108)
+            cb.currentTextChanged.connect(lambda text, box=cb: box.setMinimumWidth(
+                max(108, box.fontMetrics().horizontalAdvance(text) + 44)))
             rf_row.addWidget(cb)
         self.run_pol.addItem("全部偏振")
         self.run_band.addItem("全部波段")
@@ -1584,7 +1586,7 @@ class Workspace(QObject):
         self.queue_index = self.record_panel.tabs.indexOf(self.queue)
 
         # Corner action buttons for Manual Tabs (Detector/Result vs Queue)
-        self.corner_wrap, corner_lay = frame("recordButtons", True, (0, 10, 18, 10), 8)
+        self.corner_wrap, corner_lay = frame("recordButtons", True, (0, 6, 18, 6), 8)
         self.record_buttons = self.corner_wrap
         self.data_tools_wrap, dt_row = frame("dataTools", True, 0, 8)
         for button, icon in zip(self.record_panel.tools, ("calc", "save", "trash")):
@@ -1606,6 +1608,8 @@ class Workspace(QObject):
         corner_lay.addWidget(self.data_tools_wrap)
         corner_lay.addWidget(self.queue_tools_wrap)
         self.record_panel.tabs.setCornerWidget(self.corner_wrap, Qt.TopRightCorner)
+        self.corner_wrap.adjustSize()
+        self.record_panel.tabs.updateGeometry()
 
         self.empty_table_overlays = {}
         for idx_t, t in enumerate(self.record_panel.tables):
@@ -1752,7 +1756,7 @@ class Workspace(QObject):
             cb.addItems(list(dict.fromkeys(
                 r.plan.item(i, col).text() for i in range(r.plan.rowCount()) if r.plan.item(i, col)
             )))
-            cb.setFixedWidth(114)
+            cb.setMinimumWidth(max(114, cb.fontMetrics().horizontalAdvance(cb.currentText()) + 46))
             cb.blockSignals(False)
         self.filter_plan()
         self._sync_breadcrumb()

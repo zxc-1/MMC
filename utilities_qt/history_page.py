@@ -127,8 +127,12 @@ class HistoryPage(QWidget):
                 (self.open_report, "folder", p["icon"]),
                 (self.location, "folder", p["accent"]),
                 (self._folder_button, "folder", p["icon"]),
+                (self.previous, "chevron_left", p["text1"]),
+                (self.next, "chevron_right", p["text1"]),
             ):
                 action_icon(control, icon, col)
+            self.previous.setIconSize(QSize(14, 14))
+            self.next.setIconSize(QSize(14, 14))
             self.location.setStyleSheet(f"color:{p['accent']};")
             retint_icon(self.footer_info_icon, p["warn"] if self._footer_warn else p["icon"])
             if self.records.count():
@@ -157,6 +161,9 @@ class HistoryPage(QWidget):
             self._retheme_details()
             if hasattr(self, "pick"):
                 self._size_angle(self.pick.currentText())
+            if hasattr(self, "_corner_bar"):
+                self._corner_bar.adjustSize()
+                self.tabs.updateGeometry()
 
         self._apply_theme = _apply_history_theme
         self._apply_theme()
@@ -179,7 +186,7 @@ class HistoryPage(QWidget):
         self.empty_card.setFixedHeight(145)
         col.addWidget(self.empty_card)
         self.empty_import_btn = self.recipe.button("导入旧测量", self.import_measurements)
-        self.empty_import_btn.setFixedSize(132, 38)
+        self.empty_import_btn.setMinimumSize(136, 38)
         btn_row = bar(None, self.empty_import_btn, None)
         col.addLayout(btn_row)
         col.addStretch(1)
@@ -245,8 +252,10 @@ class HistoryPage(QWidget):
         footer = QFrame()
         footer.setObjectName("historyFooter")
         footer.setFixedHeight(46)
-        self.previous = button("‹", lambda: self.turn(-1), "pageNavBtn")
-        self.next = button("›", lambda: self.turn(1), "pageNavBtn")
+        self.previous = button("", lambda: self.turn(-1), "pageNavBtn")
+        self.next = button("", lambda: self.turn(1), "pageNavBtn")
+        self.previous.setAccessibleName("上一页")
+        self.next.setAccessibleName("下一页")
         self.previous.setToolTip("上一页")
         self.next.setToolTip("下一页")
         self.page_number = label("第 1 / 1 页", "hint")
@@ -297,8 +306,8 @@ class HistoryPage(QWidget):
         head.insertLayout(0, meta, 1)
         head.setSpacing(10)
 
-        for control, width in ((self.uv, 107), (self.export, 122), (self.archive, 112)):
-            control.setFixedWidth(width)
+        for control, width in ((self.uv, 109), (self.export, 124), (self.archive, 114)):
+            control.setMinimumWidth(width)
         self.resume.setMinimumWidth(122)
         self.manual.setMinimumWidth(138)
         self.chart.addLayout(_inset(head, 15, 13))
@@ -329,7 +338,7 @@ class HistoryPage(QWidget):
         for index, name_m in enumerate(("AVE", "S", "P", "叠加")):
             metric = QPushButton(name_m, checkable=True)
             metric.setObjectName("metric")
-            metric.setMinimumWidth(43)
+            metric.setMinimumWidth(38 if name_m in ("S", "P") else 54)
             metric.setToolTip(("平均反射率", "S 偏振", "P 偏振", "叠加 AVE、S 和 P")[index])
             self.metric_group.addButton(metric, index)
             self.metrics.append(metric)
@@ -340,7 +349,6 @@ class HistoryPage(QWidget):
         metrics.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self.metrics_box = metrics
         for item in self.metrics:
-            item.setFixedWidth(48)
             item.setCursor(Qt.PointingHandCursor)
             highlight_segment(item)
             row.addWidget(item)
@@ -403,11 +411,12 @@ class HistoryPage(QWidget):
 
     def _size_angle(self, text):
         clean = text.strip()
+        self.pick.ensurePolished()
+        fm_w = self.pick.fontMetrics().horizontalAdvance(clean)
         if len(clean) <= 4:
-            width = 68
+            width = max(68, fm_w + 38)
         else:
-            self.pick.ensurePolished()
-            width = max(128, self.pick.fontMetrics().horizontalAdvance(text) + 64)
+            width = max(128, fm_w + 54)
         self.pick.setFixedWidth(width)
 
     def build_tables(self, right):
@@ -452,6 +461,7 @@ class HistoryPage(QWidget):
 
         # Tab bar corner widget (per-tab contextual pill/button)
         bar_widget = QWidget()
+        self._corner_bar = bar_widget
         self.valid = label("", "validPill")
         self.valid.setFixedHeight(25)
         set_pill(self.valid, "ok")
@@ -464,6 +474,8 @@ class HistoryPage(QWidget):
         self.retest = button("复测选中项", self.retest_record, "cornerAction")
         self.change = button("选用记录", self.change_selection, "cornerAction")
         self.open_report = button("查看文件", self.report_location, "cornerAction")
+        for c_btn in (self.retest, self.change, self.open_report):
+            c_btn.hide()
 
         actions = bar(self.valid, self.chunk, self.retest, self.change, self.open_report)
         actions.setContentsMargins(0, 8, 18, 8)
@@ -694,8 +706,11 @@ class HistoryPage(QWidget):
         for btn in (self.archive, self.export, self.retest, self.change, self.uv,
                     self.resume, self.manual, self.location):
             btn.setEnabled(False)
-        for btn in (self.resume, self.manual, self.archive):
+        for btn in (self.resume, self.manual, self.archive, self.retest, self.change, self.open_report):
             btn.hide()
+        if hasattr(self, "_corner_bar"):
+            self._corner_bar.adjustSize()
+            self.tabs.updateGeometry()
         self.uv.show()
         self.export.show()
         for i in range(self.tabs.count()):
@@ -830,6 +845,9 @@ class HistoryPage(QWidget):
         self.retest.setVisible(tab == 1)
         self.change.setVisible(tab == 2)
         self.open_report.setVisible(tab == 3)
+        if hasattr(self, "_corner_bar"):
+            self._corner_bar.adjustSize()
+            self.tabs.updateGeometry()
 
         if show_result:
             self.draw_result()
